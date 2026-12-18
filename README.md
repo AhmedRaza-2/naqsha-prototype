@@ -1,5 +1,7 @@
 # Naqsha
 
+[Read the final project report](docs/FINAL_PROJECT_REPORT.md) for a worked floor plan, model results, known limitations and steps to reproduce the checks.
+
 Naqsha turns a Pakistani plot size (for example "10 marla, 3 bedrooms") into house floor plans, then lets you walk through the house in 3D in your browser.
 The plans come from a small transformer trained from scratch on synthetic and real Pakistani layouts. A rule checker (setbacks, room sizes, reachability, light, privacy) scores every draft, and drafts that fail are dropped.
 Everything runs client-side: the model is 5 MB of int8 ONNX, and you can type or speak the request in English, Roman Urdu or Urdu.
