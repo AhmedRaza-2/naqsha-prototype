@@ -828,7 +828,7 @@ function layoutCard(L, i) {
     const depth=(r.z+r.d/2-L.B.z)/L.B.d;
     return r.name+' '+(depth<0.35?'front':depth>0.65?'rear':'middle')+' '+(r.x+r.w/2<L.B.x+L.B.w/2?'left':'right');
   };
-  const flow = '<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
+  const flow = (L.openings.some(o=>o.room==='stairs' && o.kind==='door' && !o.to)?'<p>Independent stair entrance from outside</p>':'')+'<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
     + (S.prefs.openLiving ? '<p class="fine">'+flowLabel+'</p>' : '')
     + (S.prefs.openKitchen ? '<p class="fine">'+(L.openKitchen?'Open kitchen':'Kitchen retained a door due to wall clearance')+'</p>':'');
   const U = S.prefs.storeys === 2 && L.uppers ? L.uppers[L.upPick ?? 0] : null;
@@ -1008,7 +1008,7 @@ async function draftUpper(regen, btnId) {
 }
 const upEditState = new Map();
 let upEditor = null, upIdx = -1;
-const upCard = (L) => `${planSVG(L)}<h4>${L.label}${L.tag === 'First floor, edited' ? ', edited' : ''}</h4><p>${L.beds} bedroom${L.beds === 1 ? '' : 's'}, ${fmtArea(L.covered)} covered, ${terraceTag(L)}</p><span class="badge ${L.checks.length - L.score ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
+const upCard = (L) => `${planSVG(L)}${L.plan.frontLanding?'<p>Outside stairs → front terrace → family lounge</p>':''}<h4>${L.label}${L.tag === 'First floor, edited' ? ', edited' : ''}</h4><p>${L.beds} bedroom${L.beds === 1 ? '' : 's'}, ${fmtArea(L.covered)} covered, ${terraceTag(L)}</p><span class="badge ${L.checks.length - L.score ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
 function showUpperChecks() {
   const L = S.up;
   $('uchkscore').textContent = `(${L.score}/${L.checks.length})`;

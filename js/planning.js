@@ -10,6 +10,11 @@ export function reviewPlan(L) {
   for (const o of openings) {
     if (o.kind==='window' || o.w<2.2 || !graph.has(o.room)) continue;
     if (!o.to && !upper) entries.push(o.room);
+    if(o.landing && o.to==='terrace') {
+      if(!graph.has('frontLanding')) graph.set('frontLanding',new Set());
+      graph.get('frontLanding').add(o.room);
+      graph.get(o.room).add('frontLanding');
+    }
     if (!graph.has(o.to)) continue;
     graph.get(o.room).add(o.to);
     graph.get(o.to).add(o.room);

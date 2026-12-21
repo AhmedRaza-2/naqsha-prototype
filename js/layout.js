@@ -112,7 +112,7 @@ export function finalize(L) {
       : (PREF[r.type] || ['lounge', 'passage', 'lobby', 'dining']);
     if (r.type === 'stairs' && (dOut.guests || []).some((g) => g.room === r.id)) continue;      // separate stairs: their one door is from outside
     if (r.type === 'stairs') {                                      // the flight needs its doors at the two ends: ground floor at the low end, first floor at the high end
-      const alongX = r.w > r.d, lo = alongX ? r.x : r.z, hi = lo + (alongX ? r.w : r.d), turn = turningStair(r), up = L.upper || turn, order = L.upper ? ['lounge', 'passage', 'dining', 'lobby', 'terrace'] : ['lobby', 'lounge', 'passage', 'dining', 'drawing'];   // a hall, never a store, kitchen or bedroom
+      const alongX = r.w > r.d, lo = alongX ? r.x : r.z, hi = lo + (alongX ? r.w : r.d), turn = turningStair(r), up = !L.plan?.frontLanding && (L.upper || turn), order = L.upper ? ['lounge', 'passage', 'dining', 'lobby', 'terrace'] : ['lobby', 'lounge', 'passage', 'dining', 'drawing'];   // a hall, never a store, kitchen or bedroom
       const w = 3; let best = null;
       const wayOut = L.upper ? (L.open || []).filter((p) => p.type === 'terrace').map((p) => ({ id: 'terrace', type: 'terrace', x: p.x, z: p.z, w: p.w, d: p.d, att: null })) : [];      // the stairs open into the lounge or onto the terrace, not into a bedroom
       // a turning stair has both its doors at the same end of the room (the foot strip), on the ground floor and on the first floor: the first pass keeps to that end
@@ -130,7 +130,7 @@ export function finalize(L) {
           if (strict && dist > 1.3) continue;
           if (order.indexOf(q.type) < 0 && q.id !== 'terrace') continue;           // the flight opens onto a hall only (see 'stairs open onto a hall' in bands.js)
           const rank = order.indexOf(q.type) < 0 ? 9 : order.indexOf(q.type);
-          const key = (L.upper && q.id === 'terrace' ? 1000 : 0) + dist * 10 + rank;                // on a first floor the stairs open onto the lounge or the terrace before any other room
+          const key = (L.upper && q.id === 'terrace' ? (L.plan?.frontLanding ? -1000 : 1000) : 0) + dist * 10 + rank;                // on a first floor the stairs open onto the lounge or the terrace before any other room
           if (!best || key < best.key) best = { q, s: { ...s0, lo: a2, hi: b2 }, at, key, w: Math.min(w, Math.max(2.2, b2 - a2 - 0.2)) };
         }
         if (best) break;
@@ -139,7 +139,7 @@ export function finalize(L) {
         const k = `${r.id}|${best.q.id}`;
         const pl = pos[k] != null ? place(k, best.s.lo, best.s.hi, best.w) : { at: best.at, key: k };
         const op = { o: best.s.o, c: best.s.c, at: pl.at, span: [best.s.lo, best.s.hi], key: k, w: best.w, kind: 'door', sill: 0, top: best.q.id === 'terrace' ? 7.4 : 7, room: r.id, to: best.q.id };
-        if (best.q.id === 'terrace') { op.terrace = true; terraceDoors.push(op); }
+        if (best.q.id === 'terrace') { op.terrace = true; op.landing=!!L.plan?.frontLanding; terraceDoors.push(op); }
         openings.push(op);
         links.push([r.id, best.q.id]);
         continue;
@@ -244,6 +244,11 @@ export function finalize(L) {
       if (b1 - a1 < 3.2) continue;
       const w = Math.min(5, b1 - a1 - 0.6), key = `terrace|${c.m.id}`, pl = place(key, a1, b1, w);
       const op = { o: c.s.o, c: c.s.c, at: pl.at, span: [a1, b1], key, w, kind: 'door', terrace: true, sill: 0, top: 7.4, room: c.m.id, to: 'terrace' };
+      if(L.plan?.frontLanding && c.m.type==='lounge') {
+        // Link only doors on this same deck, never separate balconies.
+        const exit=terraceDoors.find(d=>d.landing && d.o==='v' && Math.min(Math.abs(d.c-t.x),Math.abs(d.c-t.x-t.w))<0.01 && d.at>=t.z && d.at<=t.z+t.d);
+        if(exit) op.landing=true;
+      }
       openings.push(op); terraceDoors.push(op);
       links.push([c.m.id, 'terrace']);
     }

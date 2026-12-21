@@ -74,7 +74,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   // everything that depends on the built scene is rebuilt together when the site (boundary wall, floors ...) changes
   let S, scene, roofG, colliders, upperColliders, roofColliders, stairs, doors, pool = [], person, lastFloorLevel = 0;
-  const state = { mode: 'walk', yaw: Math.PI, pitch: 0, pos: new THREE.Vector3(0, EYE, 2.5), hs: 0, keys: new Set(), floor: 0, cutaway: 'all', fov: 82, phase: 0, speed: 0, inS: false, lastH: 0 };
+  const state = { mode: 'walk', yaw: Math.PI, pitch: 0, pos: new THREE.Vector3(0, EYE, 2.5), hs: 0, keys: new Set(), floor: 0, cutaway: 'all', fov: L.plot.w*L.plot.d<=1125 ? 94 : 86, phase: 0, speed: 0, inS: false, lastH: 0 };
   let start = 0;
 
   let planning = false;                                                  // while the tour is planned every door counts as open (the visitor opens each as it comes near)
@@ -224,7 +224,14 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     if (!U) return;
     const at = stairs ? stairs.entry[f ? 1 : 0] : { x: S.stairsRoom.x + S.stairsRoom.w / 2, z: S.stairsRoom.z + S.stairsRoom.d / 2 };
     state.floor = f; state.hs = f * STOREY; state.inS = false; state.onRoofDeck = false;
-    state.pos.set(at.x, EYE + f * STOREY, at.z);
+    state.pos.set(at.x, eye + f * STOREY, at.z);
+    if(f && U.plan?.frontLanding) {
+      const door=U.openings.find(o=>o.landing && o.room==='lounge');
+      if(door) {
+        state.yaw=Math.atan2(at.x-door.at,at.z-door.c);
+        state.pitch=-0.13;
+      }
+    }
     if (!MOVING.has(state.mode)) setMode('walk');
     placeLights();
     hooks.onFloor?.(f);
@@ -245,7 +252,13 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       const x = r.x+1+(r.w-2)*i/10, z = r.z+1+(r.d-2)*j/10;
       if (blocked(x,z,0.52,floor) || inStairs(x,z)) continue;
       if (r.att && x>=r.att.x && x<=r.att.x+r.att.w && z>=r.att.z && z<=r.att.z+r.att.d) continue;
-      const score = Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
+      // Reject views aimed through an attached bathroom or a partition.
+      let hidden=false;
+      for(let step=1;step<12;step++) {
+        const px=x+(cx-x)*step/12, pz=z+(cz-z)*step/12;
+        if(r.att && px>=r.att.x && px<=r.att.x+r.att.w && pz>=r.att.z && pz<=r.att.z+r.att.d) { hidden=true; break; }
+      }
+      const score = (hidden?-100:0) + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
       if (!best || score > best.score) best={x,z,score};
     }
     if (!best) return false;
@@ -391,12 +404,14 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function roomAt(x, z) {
     const lvl = levelAt(x, z, state.floor), here = lvl ? U : L;
     const hit = here.rooms.filter((r) => x >= r.x && x <= r.x + r.w && z >= r.z && z <= r.z + r.d);
+    const room=hit.find(r=>r.parent)||hit[0];
+    if(room) return room.name+' · '+Number(room.w.toFixed(1))+' × '+Number(room.d.toFixed(1))+' ft'+(room.att?' incl. bath':'');
     if (lvl) {
       const terrace = (U.open || []).find((p) => x >= p.x && x <= p.x + p.w && z >= p.z && z <= p.z + p.d);
-      return (hit.find((r) => r.parent) || hit[0])?.name || (terrace ? 'Terrace' : x >= B.x && x <= B.x + B.w && z >= B.z && z <= B.z + B.d ? 'Terrace' : 'Outside');
+      return (terrace ? 'Terrace · '+terrace.w+' × '+terrace.d+' ft' : x >= B.x && x <= B.x + B.w && z >= B.z && z <= B.z + B.d ? 'Terrace' : 'Outside');
     }
     const space = (S.open || []).find((p) => x >= p.x && x <= p.x + p.w && z >= p.z && z <= p.z + p.d);
-    return (hit.find((r) => r.parent) || hit[0])?.name || space?.name || (z < 0 ? 'Road' : z < B.z ? (S.porch ? 'Lawn' : 'Porch & lawn') : 'Outside');
+    return space?.name || (z < 0 ? 'Road' : z < B.z ? (S.porch ? 'Lawn' : 'Porch & lawn') : 'Outside');
   }
 
   // ---------- one step of movement, shared by walking, following and the tour ----------

@@ -189,7 +189,8 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   const hasPorch = (it) => it.rects.some((r) => r.t === 'porch' || r.t === 'garage');
   // stairs the house cannot reach (no entrance, lounge, passage or dining room beside them) are never shown: they would open into a store or bedroom
   const stairsCut = (it) => it.checks.some((c) => c.name === 'every room reachable' && c.level !== 'ok' && /stairs/.test(c.detail || ''));
-  let sepStairs = stairs === 'separate' && !request.floor;        // separate stairs: a door from the porch or lawn straight onto the flight
+  const preferOutside = stairs==='separate' || (stairs==='auto' && request.storeys===2 && marla<=5.01);
+  let sepStairs = stairs==='separate' && !request.floor;        // separate stairs: a door from the porch or lawn straight onto the flight
   const outDoorStairs = (it) => outsideDoors(it.rects, it.rects.filter((r) => !OPEN.has(r.t) && r.t !== 'bath'), Math.min(...it.rects.filter((r) => !OPEN.has(r.t) && r.t !== 'bath').map((r) => r.y)), true).guests.some(([r]) => r.t === 'stairs');
   const keep = (it) => (wantPorch === null || hasPorch(it) === wantPorch) && (family === 'any' || !it.style || it.style === family) && !stairsCut(it)
     && (!sepStairs || !it.rects.some((r) => r.t === 'stairs') || outDoorStairs(it));
@@ -227,16 +228,27 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     strictStairs = false;
     items = await run({ n: 10 });
   }
-  if (request.storeys===2 && !sepStairs && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
-    const plan=frontStairPlan({plot,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
+  if (request.storeys===2 && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
+    const plan=frontStairPlan({plot,sepStairs:preferOutside,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
     if(plan && (request.beds===1 || request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
       const text=serialize(plan), checks=treeCheck(plan,plan.beds);
       const variant={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant:plan.beds===1?'Full-width lounge · rear kitchen · one attached bath':'Front stair · wide lounge · two attached baths'};
       if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(variant)) items.push(variant);
+      if(preferOutside && plan.beds===2) {
+        // Keep the drawing room on the quiet corner and the stair beside the car porch.
+        const alt=structuredClone(plan);
+        const front=alt.tree.kids[1];
+        front.sizes.reverse();
+        [front.kids[0],front.kids[1]]=[front.kids[1],front.kids[0]];
+        const checks=treeCheck(alt,2), text=serialize(alt);
+        const other={...variant,plan:alt,text,checks,score:score(checks),rects:treeRects(alt),variant:'Porch-side stairs · corner drawing room · two attached baths'};
+        if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(other)) items.push(other);
+      }
     }
   }
   // Check again after wall refinement. Compare the finished door graph before furnishing.
   for (const it of items) {
+    if(preferOutside && outDoorStairs(it)) it.plan.sepStairs=true;
     it.plan=proportionBaths({...it.plan,openLiving,openKitchen,priority});
     it.rects=(it.plan.tree?treeRects:toRects)(it.plan);
     it.checks=(it.plan.tree?treeCheck:rowCheck)(it.plan,it.plan.beds);
@@ -247,6 +259,12 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   }
   items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);
 
+  if(preferOutside && items.some(it=>it.plan.sepStairs)) {
+    items=items.filter(it=>it.plan.sepStairs);
+    sepNote='';
+  } else if(preferOutside && items.length) {
+    sepNote='No independent stair entrance fit this draft. These plans use internal stairs.';
+  }
   items.sort((a,b)=>b.score-a.score || b.fit-a.fit);
   // Keep distinct circulation schemes before minor dimensional variations.
   const seen=new Set();
@@ -365,17 +383,21 @@ export function stackedUpper(ground) {
   const porch=ground.rects.find(r=>r.t==='porch');
   const three=ground.beds===1;
   const rear=ground.rects.filter(r=>['bed','master'].includes(r.t) || (three && r.t==='kitchen')).sort((a,b)=>a.x-b.x);
-  if(rear.length!==2 || !porch || up.x!==0 || up.y!==0 || rear[0].y!==rear[1].y) return null;
+  if(rear.length!==2 || !porch || (up.x!==0 && (three || up.x+up.w!==porch.x-box.x)) || up.y!==0 || rear[0].y!==rear[1].y) return null;
   const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[
     {k:'V',sizes:[up.w,porch.x-box.x-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
     {k:'room',t:'lounge'},
     {k:'V',sizes:[rear[0].w],kids:rear.map(r=>({k:'room',t:r.t,bath:r.bath?.slice()}))}
   ]};
+  if(up.x>0) {
+    local.kids[0].sizes=[up.x,up.w];
+    local.kids[0].kids=['terrace','stairs','void'].map(t=>({k:'room',t}));
+  }
   if(three) {
     local.kids[0].kids[1]={k:'room',t:'bed',bath:[3.5,5,'L']};
     local.kids[2]={k:'V',sizes:[w/2],kids:[{k:'room',t:'master',bath:[4,7,'R']},{k:'room',t:'bed',bath:[4,7,'L']}]};
   }
-  const plan={plot:ground.plot,floor:1,box,up,beds:three?3:2,baths:three?3:2,tree:wrap(w,d,box,local)};
+  const plan={plot:ground.plot,floor:1,frontLanding:!!ground.plan.sepStairs && !three,box,up,beds:three?3:2,baths:three?3:2,tree:wrap(w,d,box,local)};
   const checks=treeCheck(plan,plan.beds),rects=treeRects(plan);
   if(checks.some(c=>c.level==='err'||(!three && c.level!=='ok')) || outlineGap(rects,ground.rects)>0 || (!three && stackShare(rects,ground.rects)<1)) return null;
   return {plan,checks,rects,text:serialize(plan),score:score(checks)};
@@ -511,7 +533,7 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
   for (const it of items) it.review=planToLayout(it,0,true).review;
   items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);
 
-  items.sort((a,b)=>Number(b.review.hasWindows)-Number(a.review.hasWindows) ||
+  items.sort((a,b)=>Number(!!b.plan.frontLanding)-Number(!!a.plan.frontLanding) || Number(b.review.hasWindows)-Number(a.review.hasWindows) ||
     stackShare(b.rects,ground.rects)-stackShare(a.rects,ground.rects) || b.review.rank-a.review.rank);
   items=items.slice(0,3);
   const out = items.map((it, i) => {

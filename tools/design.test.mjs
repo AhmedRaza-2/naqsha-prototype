@@ -122,3 +122,16 @@ test('compact one plus three keeps circulation around the gallery and deducts it
   assert.equal(upper.covered,total);
   assert.match(planSVG(upper),/Play area/);
 });
+
+test('5 marla independent stair turns back to a front terrace with a separate lounge entrance',()=>{
+  const plan=proportionBaths(frontStairPlan({plot:{w:25,d:45},beds:2,baths:2,storeys:2,sepStairs:true,tidy:{entrance:true}}));
+  const ground=planToLayout({plan,checks:treeCheck(plan)},0);
+  const upper=planToLayout(stackedUpper(ground),0);
+  const stairDoors=L=>L.openings.filter(o=>o.kind==='door' && (o.room==='stairs'||o.to==='stairs'));
+  assert.deepEqual(stairDoors(ground).map(d=>d.to),[undefined]);
+  assert.equal(stairDoors(ground)[0].c,5);
+  assert.deepEqual(stairDoors(upper).map(d=>d.to),['terrace']);
+  assert.ok(stairDoors(upper)[0].at<8.2);
+  assert.ok(upper.openings.some(o=>o.landing && o.room==='lounge'));
+  for(const L of [ground,upper]) assert.deepEqual([...L.review.missed,...L.review.through],[]);
+});

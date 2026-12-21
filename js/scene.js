@@ -579,7 +579,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
           if (!upper && !p.bath) for (let s = o0 + 0.35; s < o1 - 0.1; s += 0.5) along(s - 0.03, s + 0.03, p.sill, p.top, 0.03, mGrill, outSide * (t / 2 + 0.12));   // security grill
           if (!upper && !p.bath) along(o0, o1, p.sill + (p.top - p.sill) / 2 - 0.03, p.sill + (p.top - p.sill) / 2 + 0.03, 0.03, mGrill, outSide * (t / 2 + 0.12));
         }
-      } else if (p.kind === 'door' && p.terrace) {
+      } else if (p.kind === 'door' && p.terrace && !(p.landing && p.room==='stairs')) {
         // a sliding glass door onto the terrace: a fixed pane and a pane that slides over it
         along(o0 - fw, o1 + fw, p.top - 0.03, p.top + fw, 0.3, mFrame);
         along(o0 - fw, o0 + 0.03, 0, p.top, 0.3, mFrame); along(o1 - 0.03, o1 + fw, 0, p.top, 0.3, mFrame);
