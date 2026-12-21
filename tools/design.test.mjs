@@ -73,3 +73,31 @@ test('two neighbouring bedrooms get individual doors off the lounge',()=>{
   for(const id of ['a','b']) assert.ok(L.openings.some(o=>o.room===id && o.to==='lounge'));
   assert.equal(reviewPlan(L).missed.length,0);
 });
+
+import {frontStairPlan} from '../js/plantweak.js';
+import {check as treeCheck} from '../js/tree.js';
+import {planToLayout} from '../js/modelplans.js';
+
+test('compact front stair leaves independent access to both bedrooms and kitchen',()=>{
+  const plan=proportionBaths(frontStairPlan({plot:{w:25,d:45},beds:2,baths:2,storeys:2,tidy:{entrance:true}}));
+  const checks=treeCheck(plan,2);
+  assert.ok(checks.every(c=>c.level==='ok'));
+  const L=planToLayout({plan,checks},0,true);
+  assert.equal(L.review.missed.length+L.review.through.length,0);
+  assert.equal(L.review.cramped,false);
+  assert.equal(L.review.hasWindows,true);
+  assert.equal(L.rooms.find(r=>r.type==='lounge').w,18.5);
+});
+
+import {stackedUpper,stackShare,outlineGap} from '../js/modelplans.js';
+test('compact paired floors line up the stair and plumbing without covering the porch',()=>{
+  const plan=proportionBaths(frontStairPlan({plot:{w:25,d:45},beds:2,baths:2,storeys:2}));
+  const ground=planToLayout({plan,checks:treeCheck(plan)},0,true);
+  const upper=stackedUpper(ground);
+  assert.ok(upper);
+  assert.equal(stackShare(upper.rects,ground.rects),1);
+  assert.equal(outlineGap(upper.rects,ground.rects),0);
+  const L=planToLayout(upper,0,true);
+  assert.deepEqual(L.review.missed,[]);
+  assert.equal(L.review.hasWindows,true);
+});

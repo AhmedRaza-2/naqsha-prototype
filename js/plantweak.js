@@ -736,3 +736,22 @@ export function addPorchRoom(plan, porch) {
   p.overAnnex = { x: best.x0, y: ay0, w: r2(best.x1 - best.x0), d: r2(ay1 - ay0), host: best.r.node.t };
   return p;
 }
+// A front stair beside the drawing room frees the centre for family living.
+// Fits compact plots with a full-depth side parking bay.
+export function frontStairPlan(plan) {
+  const {w,d}=plan.plot;
+  if(plan.beds!==2 || w<25 || w>29 || d<45 || w*d>1350) return null;
+  const room=(t,bath)=>({k:'room',t,...(bath?{bath}:{})});
+  const across=(sizes,...kids)=>({k:'V',sizes,kids});
+  const stair=5.5, parking=10.5, front=12.5;
+  const bedDepth=Math.min(14,Math.floor((d-front-9)*1.08)/2);
+  const living=d-front-9-bedDepth;
+  const split=Math.floor(w)/2;
+  return {...plan,frontStair:true,style:'compact',tree:{k:'H',sizes:[5,front,living,bedDepth],kids:[
+    room('lawn'),
+    across([stair,w-parking-stair],room('stairs'),room('drawing',plan.baths===3?[3.5,5,'L']:null),room('porch')),
+    across([w-6.5],room('lounge'),room('kitchen')),
+    across([split],room('master',[4,7,'R']),room('bed',[4,7,'L'])),
+    room('void')
+  ]}};
+}

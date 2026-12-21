@@ -959,7 +959,7 @@ async function withUppers(layouts, btn) {
     got++;
   }
   if (!got) return layouts;                                      // none: the first floor is drafted when a ground floor is picked
-  layouts.filter((L) => L.uppers).forEach((L, i) => { L.upPick = i % L.uppers.length; });    // houses show different first floors (with and without a terrace)
+  layouts.filter((L) => L.uppers).forEach((L, i) => { L.upPick = 0; });    // houses show different first floors (with and without a terrace)
   return layouts;
 }
 async function draftUpper(regen, btnId) {

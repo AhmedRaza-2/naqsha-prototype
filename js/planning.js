@@ -73,5 +73,5 @@ export function reviewPlan(L) {
       rank-=Math.max(0,Math.max(r.w/r.d,r.d/r.w)-1.6)*4;
     if(r.type==='passage') rank-=r.w*r.d/(B.w*B.d)*20;
   }
-  return {checks,rank,missed,through,invalidBath,cramped,summary:cautions[0]||benefits[2]||benefits[0]};
+  return {checks,rank,hasWindows:dark.length===0,missed,through,invalidBath,cramped,summary:cautions[0]||benefits[2]||benefits[0]};
 }

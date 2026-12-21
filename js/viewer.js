@@ -195,7 +195,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     if (orb) {
       const cx = W / 2, cz = D / 2, top = (U ? STOREY + H : H);
       if (mode === 'top') { camera.position.set(cx, Math.max(dist * 1.65,W*1.2/camera.aspect)+top, cz + 0.01); orbit.target.set(cx, 0, cz); orbit.maxPolarAngle = 0.25; }
-      else if (mode === 'street') { camera.position.set(cx + dist * 0.35, top * 0.7, -Math.max(48, dist * 0.8,W*1.12/camera.aspect)); orbit.target.set(cx, top * 0.4, B.z); }
+      else if (mode === 'street') { camera.position.set(cx + dist * 0.35, top * 0.7, -Math.max(U?56:42, dist * 0.8,W*1.12/camera.aspect)); orbit.target.set(cx, top * (U?0.64:0.5), B.z); }
       else if (mode === 'doll') { const p = dollPose(); camera.position.copy(p.pos); orbit.target.copy(p.target); }
       else if (mode === 'showcase') { camera.position.set(cx + dist * 0.9, dist * 0.55, cz - dist * 0.9); orbit.target.set(cx, 3, cz); }
       else { camera.position.set(cx + dist * 0.35, dist * 0.95, -D * 0.35); orbit.target.set(cx, 0, cz); }
@@ -236,13 +236,16 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     const lay = floor ? U : L;
     const r = lay?.rooms.find(q => q.id === id);
     if (!r) return false;
-    const cx = r.x+r.w/2, cz = r.z+r.d/2;
+    const seats=lay.furniture.filter(f=>f.room===r.id && ['sofa3','sofa2','armchair','bedKing','bedQueen','tableDining'].includes(f.k));
+    const centre=axis=>seats.reduce((sum,f)=>sum+f[axis],0)/seats.length;
+    const cx = seats.length?0.65*centre('x')+0.35*(r.x+r.w/2):r.x+r.w/2;
+    const cz = seats.length?0.65*centre('z')+0.35*(r.z+r.d/2):r.z+r.d/2;
     let best;
     for (let i=0;i<=10;i++) for (let j=0;j<=10;j++) {
       const x = r.x+1+(r.w-2)*i/10, z = r.z+1+(r.d-2)*j/10;
       if (blocked(x,z,0.52,floor) || inStairs(x,z)) continue;
       if (r.att && x>=r.att.x && x<=r.att.x+r.att.w && z>=r.att.z && z<=r.att.z+r.att.d) continue;
-      const score = Math.hypot(x-cx,z-cz);
+      const score = Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
       if (!best || score > best.score) best={x,z,score};
     }
     if (!best) return false;
@@ -252,7 +255,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     state.inS=state.onRoofDeck=false;
     state.pos.set(best.x,eye+state.hs,best.z);
     state.yaw=Math.atan2(best.x-cx,best.z-cz);
-    state.pitch=-0.16;
+    state.pitch=seats.length?-0.25:-0.16;
     state.glide=0;
     setMode('walk');
     hooks.onFloor?.(floor);

@@ -46,7 +46,14 @@ export function finish(kind, fallback, overrides) {
 export function dressMaterial(m, role) {
   if (role.startsWith('wood')) {
     const grain = textures.get('wood-diff');
-    if (grain) { m.bumpMap = grain; m.bumpScale = 0.04; }
+    if (grain) {
+      m.map=grain;
+      m.bumpMap=grain; m.bumpScale=0.025;
+      m.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+          'vec3 woodGrain=texture2D(map,vMapUv).rgb; diffuseColor.rgb*=mix(vec3(1.),clamp(woodGrain*vec3(3.8,5.0,6.0),0.22,1.7),0.65);');
+      };
+    }
   } else if (!lightweight && textures.has('fabric-nor_gl')) {
     m.normalMap = textures.get('fabric-nor_gl');
     m.normalScale.set(0.32, 0.32);

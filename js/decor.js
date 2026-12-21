@@ -9,7 +9,7 @@ const NO_CURTAIN = new Set(['bath', 'gbath', 'kitchen', 'stairs', 'store', 'pass
 const eq = (a, b) => Math.abs(a - b) < 0.06;
 
 /** -> { group, items, reg }: meshes made here, extra small models for furn3d.addFurniture, and what a new look must redraw. */
-export function buildDecor(L, pieces, look) {
+export function buildDecor(L, pieces, look, styleId) {
   const group = new THREE.Group(), items = [], reg = { art: [] };
   const mains = L.rooms.filter((r) => !r.parent);
   const roomAt = (x, z) => L.rooms.find((r) => x > r.x && x < r.x + r.w && z > r.z && z < r.z + r.d && r.parent) || mains.find((r) => x > r.x && x < r.x + r.w && z > r.z && z < r.z + r.d);
@@ -51,6 +51,21 @@ export function buildDecor(L, pieces, look) {
     if (L.openings.some((p) => p.o === o && eq(p.c, wc) && Math.abs(p.at - mid) < (p.w + total) / 2 + 0.4)) continue;
     const beyond = o === 'h' ? roomAt(mid, wc - dir * 0.5) : roomAt(wc - dir * 0.5, mid);
     const face = wc + dir * ((beyond ? 0.2 : 0.42) + 0.03);                                   // the wall's inside face (an outside wall is thicker)
+    if ((styleId==='dha'||styleId==='bahria') && (it.k==='sofa3'||/^bed/.test(it.k))) {
+      const half=Math.min(it.w/2,total/2+1.2);
+      const start=mid-half,end=mid+half;
+      if(!L.openings.some(p=>p.o===o && eq(p.c,wc) && Math.abs(p.at-mid)<half+p.w/2+0.18)) {
+        const brass=new THREE.MeshStandardMaterial({color:'#c8a66a',metalness:0.54,roughness:0.31});
+        const frame=(a,b,y,h,m)=>along(o,face,a,b,y,h,dir*0.018,0.032,m);
+        if(styleId==='dha') {
+          frame(start,end,0.44,9.85,'woodDark');
+          for(const edge of [start+0.13,end-0.16]) along(o,face,edge,edge+0.03,0.5,9.76,dir*0.045,0.02,brass);
+        } else {
+          for(const y of [2.78,8.55]) frame(start,end,y,y+0.06,brass);
+          for(const a of [start,end-0.06]) frame(a,a+0.06,2.84,8.55,brass);
+        }
+      }
+    }
     const cy = /^bed/.test(it.k) ? 5.3 : it.k === 'sideboard' ? 5.5 : 5.7;
     if (!clockPlaced && (it.k === 'sofa2' || it.k === 'sideboard')) {
       const dial = document.createElement('canvas');

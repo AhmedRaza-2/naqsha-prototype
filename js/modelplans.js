@@ -1,12 +1,12 @@
 // Turns a model-drafted plan (rows of rooms or a slicing tree) into the layout object the planner (2D plan, rule check,
 // 3D walkthrough) uses.
 import { reviewPlan } from './planning.js';
-import { check as rowCheck, OPEN, MARLA_SQFT, toRects, outsideDoors } from './bands.js';
-import { toRects as treeRects, check as treeCheck } from './tree.js';
+import { score, check as rowCheck, OPEN, MARLA_SQFT, toRects, outsideDoors } from './bands.js';
+import { wrap, serialize, toRects as treeRects, check as treeCheck } from './tree.js';
 import { finalize, ruleFor, turningStair } from './layout.js';
 import { furnish, applyOverrides } from './furniture.js';
 import { tidyRects } from './tidy.js';
-import { proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
+import { frontStairPlan, proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
 import { draftPlans, sampleDrafts, knowsStyles, knowsStoreys } from './model.js';
 
 const KNOWN = new Set(['drawing', 'lobby', 'lounge', 'dining', 'kitchen', 'bed', 'master', 'stairs', 'passage', 'store', 'dress', 'servant', 'study', 'prayer', 'other']);
@@ -227,19 +227,37 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     strictStairs = false;
     items = await run({ n: 10 });
   }
+  if (items.length && request.storeys===2 && !sepStairs && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
+    const plan=frontStairPlan({plot,beds:request.beds,baths:2,storeys:2,focus:request.focus,tidy:request.tidy});
+    if(plan && (request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
+      const text=serialize(plan), checks=treeCheck(plan,plan.beds);
+      const variant={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant:'Front stair · wide lounge · two attached baths'};
+      if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(variant)) items.push(variant);
+    }
+  }
   // Check again after wall refinement. Compare the finished door graph before furnishing.
   for (const it of items) {
     it.plan=proportionBaths({...it.plan,openLiving,openKitchen,priority});
     it.rects=(it.plan.tree?treeRects:toRects)(it.plan);
     it.checks=(it.plan.tree?treeCheck:rowCheck)(it.plan,it.plan.beds);
+    it.score=score(it.checks);
     const draft=planToLayout(it,0,true);
     it.review=draft.review;
     it.fit=it.review.rank+(openLiving && draft.openLiving?12:0)+(openKitchen && draft.openKitchen?12:0);
   }
-  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.cramped && !it.review.through.length);
+  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);
 
   items.sort((a,b)=>b.score-a.score || b.fit-a.fit);
-  const res = items.map((it, i) => Object.assign(planToLayout(it, i), it.style ? { tag: FAMILY[it.style] || 'Naqsha model', family: it.style } : {}));
+  // Keep distinct circulation schemes before minor dimensional variations.
+  const seen=new Set();
+  for(const it of items) {
+    const shape=it.rects.filter(r=>['lobby','stairs','kitchen','lounge','passage','drawing','dining'].includes(r.t))
+      .map(r=>r.t+Math.floor(3*(r.y+r.d/2)/plot.d)).sort().join('/');
+    it.repeat=seen.has(shape); seen.add(shape);
+  }
+  items.sort((a,b)=>Number(a.repeat)-Number(b.repeat) || Number(!!b.variant)-Number(!!a.variant));
+  items=items.slice(0,3);
+  const res = items.map((it, i) => Object.assign(planToLayout(it, i), it.style ? { tag: it.variant || FAMILY[it.style] || 'Naqsha model', family: it.style } : {}));
   if (sepNote) res.note = sepNote;
   return res;
 }
@@ -338,6 +356,24 @@ export function overPorch(rects) {
   const grow = Math.round((by0 - porch.y) * 100) / 100;
   const box = { x: fb0.box.x, y: porch.y, w: fb0.box.w, d: Math.round((fb0.box.d + grow) * 100) / 100 };
   return { fb: { box, up: { ...fb0.up, y: Math.round((fb0.up.y + grow) * 100) / 100 } }, rects: asBuilt };
+}
+
+export function stackedUpper(ground) {
+  const fb=boxAndStairs(ground.rects);
+  if(!fb || !ground.plan.frontStair) return null;
+  const {box,up}=fb, {w,d}=ground.plot;
+  const porch=ground.rects.find(r=>r.t==='porch');
+  const rear=ground.rects.filter(r=>['bed','master'].includes(r.t)).sort((a,b)=>a.x-b.x);
+  if(rear.length!==2 || !porch || up.x!==0 || up.y!==0 || rear[0].y!==rear[1].y) return null;
+  const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[
+    {k:'V',sizes:[up.w,porch.x-box.x-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
+    {k:'room',t:'lounge'},
+    {k:'V',sizes:[rear[0].w],kids:rear.map(r=>({k:'room',t:r.t,bath:r.bath?.slice()}))}
+  ]};
+  const plan={plot:ground.plot,floor:1,box,up,beds:2,baths:2,tree:wrap(w,d,box,local)};
+  const checks=treeCheck(plan,2),rects=treeRects(plan);
+  if(checks.some(c=>c.level!=='ok') || outlineGap(rects,ground.rects)>0 || stackShare(rects,ground.rects)<1) return null;
+  return {plan,checks,rects,text:serialize(plan),score:score(checks)};
 }
 
 export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
@@ -463,9 +499,16 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
       if (p !== cur.plan) { const rects = treeRects(p), checks = treeCheck(p, prefs.beds); if (!checks.some((c) => c.level === 'err')) cur = { ...cur, plan: p, rects, checks, grid: undefined }; } }       // rooms that are not offered (store, study) are left out upstairs too, when the plan still passes without them
     return cur;
   });
+  if(prefs.beds===2 && !prefs.upDrawing && !prefs.upOver && mode!=='without') {
+    const aligned=stackedUpper(ground);
+    if(aligned && !opts.exclude?.has(aligned.text)) items.unshift(aligned);
+  }
   for (const it of items) it.review=planToLayout(it,0,true).review;
-  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.through.length);
+  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);
 
+  items.sort((a,b)=>Number(b.review.hasWindows)-Number(a.review.hasWindows) ||
+    stackShare(b.rects,ground.rects)-stackShare(a.rects,ground.rects) || b.review.rank-a.review.rank);
+  items=items.slice(0,3);
   const out = items.map((it, i) => {
     const L = Object.assign(planToLayout(it, i), { terrace: Math.round(terraceArea(it.rects)) });
     const share = stackShare(it.rects, ground.rects);              // shown as a rule line, so the visitor sees how well the plumbing lines up

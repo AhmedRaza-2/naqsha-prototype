@@ -208,12 +208,29 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mFrame = mat(st.frame, { roughness: 0.45, metalness: 0.3 });
   const mStone = texMat('stone', { roughness: 0.8 }, 4);
   const mLedge = texMat('ledge', { roughness: 0.85, bumpMap: makeTex('ledge'), bumpScale: 0.04 }, 6);
-  const mDoor = texMat('wood-dark', { roughness: 0.6 }, 3);
+  const mDoor = texMat('oak', { roughness: 0.43, color:'#96613a' }, 3);
   const mSlats = texMat('slats', { roughness: 0.65 }, 3);
   const mGrill = mat('#2a2d30', { roughness: 0.45, metalness: 0.6 });
   const mRoofTile = texMat('roofTile', { roughness: 0.75 }, 3);
   const mConcrete = texMat('concrete', { roughness: 0.95 }, 10);
   const mBrick = texMat('brick', { roughness: 0.9 }, 4);
+  const premium=styleId==='dha'||styleId==='bahria';
+  const champagne=mat('#c79d61',{metalness:0.72,roughness:0.29});
+  const stripLight=new THREE.MeshBasicMaterial({color:'#ffda98'});
+  // Soft contact shading and warm reflected cove light in storey coordinates.
+  // Runs in the wall material pass, with no additional screen render target.
+  if(furniture) mInt.onBeforeCompile=shader=>{
+    shader.vertexShader='varying float wallHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nwallHeight = (modelMatrix * vec4(position,1.0)).y;');
+    shader.fragmentShader='varying float wallHeight;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float y=mod(wallHeight+0.01,10.6);
+      float foot=exp(-max(0.0,y-0.4)*1.7);
+      float cornice=exp(-abs(10.0-y)*2.1);
+      diffuseColor.rgb *= 0.94-0.43*foot-0.29*cornice;
+      diffuseColor.rgb += vec3(0.32,0.17,0.055)*exp(-abs(9.55-y)*3.1);
+    `);
+  };
   const mDoorOpen = new Set();
   const world = new THREE.Group(); scene.add(world);
   const roofG = new THREE.Group(); world.add(roofG);
@@ -487,6 +504,22 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
             along(o1 + 0.2, o1 + 0.55, p.sill, p.top + 0.35, 0.12, mTrim, outSide * (t / 2 + 0.06));
           }
           if (o === 'h' && outSide < 0 && !p.bath) {
+            if (premium) {
+              const face=-(t/2+0.34);
+              const classic=styleId==='bahria';
+              for(const x of [o0-0.65,o1+0.65]) {
+                along(x-0.18,x+0.18,p.sill-0.3,p.top+0.35,0.19,classic?mTrim:mFrame,face);
+                along(x-0.035,x+0.035,p.sill,p.top,0.04,champagne,face-0.2);
+                if(classic) for(const h of [p.sill-0.32,p.top+0.12])
+                  along(x-0.29,x+0.29,h,h+0.22,0.3,mTrim,face);
+              }
+              along(o0-0.58,o1+0.58,p.top+0.27,p.top+0.34,0.055,stripLight,-1.7);
+              if(upper && !classic) {
+                along(o0-0.8,o1+0.8,0.1,0.44,0.85,mFrame,-1.16);
+                along(o0-0.72,o1+0.72,0.44,3.1,0.04,mGlass,-1.9);
+                along(o0-0.75,o1+0.75,3.1,3.19,0.075,mFrame,-1.9);
+              }
+            }
             const screen = site.screen === 'auto' ? st.screen : site.screen;
             const z = -(t / 2 + 0.42);
             const base = p.sill, top = p.top;
@@ -570,6 +603,22 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
           }
         };
         knob(1); knob(-1);
+        if(premium && !p.room?.startsWith('bath')) {
+          // Inlaid metal detailing follows the moving leaf.
+          const classic=styleId==='bahria';
+          const bars=classic?[[0,-1.28,leafLen-0.68,0.045],[0,1.98,leafLen-0.68,0.045],
+            [0,0.35,0.04,3.26]]:[[0,0,leafLen-0.1,0.036],[0,0.18,leafLen-0.1,0.036]];
+          if(classic) {
+            bars[2][0]=(leafLen-0.68)/2;
+            bars.push([-bars[2][0],0.35,0.04,3.26]);
+          }
+          for(const [s,y,w,h] of bars) {
+            const thick=th+0.012;
+            const inlay=new THREE.Mesh(new THREE.BoxGeometry(o==='h'?w:thick,h,o==='h'?thick:w),champagne);
+            inlay.position.set(o==='h'?s:0,y,o==='h'?0:s);
+            leafMesh.add(inlay);
+          }
+        }
         pivot.add(leafMesh);
         walls.add(pivot);
         const open = o === 'h' ? (into > 0 ? -Math.PI / 2 : Math.PI / 2) : (into > 0 ? Math.PI / 2 : -Math.PI / 2);
@@ -625,7 +674,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     if (furniture) {
       const furn = new THREE.Group(); walls.add(furn);
       const reg = { rugs: [], art: [] };
-      const dec = buildDecor(L, pieces, lk || LOOKS.modern);
+      const dec = buildDecor(L, pieces, lk || LOOKS.modern, styleId);
       furn.add(dec.group); reg.art = dec.reg.art; decorRegs.push(reg);
       furnReady.push(addFurniture(furn, [...pieces, ...dec.items], reg));
     }
@@ -661,7 +710,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   // ---------- roof ----------
   // slab over a storey (with a stairwell hole when the storey above reaches it), a parapet round it, a cornice, a water tank
   const ov = 0.45;
-  const pm = st.family === 'spanish' ? mExt : st.family === 'modern' ? mTrim : mExt;
+  const pm = premium ? mExt : st.family === 'spanish' ? mExt : st.family === 'modern' ? mTrim : mExt;
   // cover: rooms of the storey above; the parapet runs only where the roof edge is open (the terrace), not under its walls
   const hipRoof = (parent, bx0, bx1, bz0, bz1, y, rise) => {         // a four-sided roof, the ridge along the longer side
     const w = bx1 - bx0, dd = bz1 - bz0, along = w >= dd, inset = Math.min(w, dd) / 2 - 0.01, xc = (bx0 + bx1) / 2, zc = (bz0 + bz1) / 2;
@@ -703,7 +752,13 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     }
     const capM = st.family === 'spanish' ? mRoofTile : mTrim;                                       // coping on the parapet
     const y0 = y + SLAB, y1 = y + SLAB + ph, c1 = y1 + 0.22;
-    for (const [a, b] of freeSpans('h', B.z, x0, x1)) { box(parent, a, b, y0, y1, z0, z0 + pt, pm, top); box(parent, a - 0.1, b + 0.1, y1, c1, z0 - 0.1, z0 + pt + 0.1, capM); }
+    for (const [a, b] of freeSpans('h', B.z, x0, x1)) {
+      if(!top && styleId==='dha') {
+        box(parent,a,b,y0,y0+0.4,z0,z0+pt,mTrim,false);
+        box(parent,a,b,y0+0.4,y1,z0+0.23,z0+0.31,mGlass,false);
+        for(let x=a;x<b;x+=4) box(parent,x,x+0.09,y0,y1,z0+0.1,z0+0.36,mFrame,false);
+        box(parent,a,b,y0-0.12,y0-0.05,z0-0.2,z0-0.15,stripLight,false);
+      } else box(parent, a, b, y0, y1, z0, z0 + pt, pm, top); box(parent, a - 0.1, b + 0.1, y1, c1, z0 - 0.1, z0 + pt + 0.1, capM); }
     for (const [a, b] of freeSpans('h', B.z + B.d, x0, x1)) { box(parent, a, b, y0, y1, z1 - pt, z1, pm, top); box(parent, a - 0.1, b + 0.1, y1, c1, z1 - pt - 0.1, z1 + 0.1, capM); }
     for (const [a, b] of freeSpans('v', B.x, z0, z1)) { box(parent, x0, x0 + pt, y0, y1, a, b, pm, top); box(parent, x0 - 0.1, x0 + pt + 0.1, y1, c1, a, b, capM); }
     for (const [a, b] of freeSpans('v', B.x + B.w, z0, z1)) { box(parent, x1 - pt, x1, y0, y1, a, b, pm, top); box(parent, x1 - pt - 0.1, x1 + 0.1, y1, c1, a, b, capM); }
@@ -1224,21 +1279,21 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     for (let x = 1.2; x < W - 1; x += 2.2) if ((x < gateLo - 1.5 || x > gateHi + 1.5) && B.z > 3.5 && !(porch && x > porch.x - 1 && x < porch.x + porch.w + 1)) shrub(x, 1.1, 0.8);
   }
   if (crowns.length) {
-    const count = lightweight ? 42 : 90;
+    const count = lightweight ? 110 : 260;
     const geo = new THREE.OctahedronGeometry(1);
     const leaves = new THREE.InstancedMesh(geo, mat('#ffffff',{roughness:0.94}), crowns.length*count);
     const leaf = new THREE.Object3D(), dir = new THREE.Vector3(), color = new THREE.Color();
     let index=0;
     world.updateMatrixWorld(true);
     for (const {mesh,r,squash} of crowns) {
-      mesh.scale.multiplyScalar(0.88);
+      mesh.scale.multiplyScalar(0.79);
       mesh.updateMatrixWorld(true);
       for(let i=0;i<count;i++) {
         dir.setFromSphericalCoords(1,Math.acos(1-2*(i+0.5)/count),i*2.39996);
         leaf.position.copy(dir).multiplyScalar(r*(1.01+0.24*rnd()));
         leaf.position.y *= squash;
         leaf.position.applyMatrix4(mesh.matrixWorld);
-        leaf.scale.set(r*0.16,r*0.27,r*0.055);
+        leaf.scale.set(r*0.15,r*0.24,r*0.09);
         leaf.rotation.set(rnd()*3,rnd()*3,rnd()*3);
         leaf.updateMatrix();
         leaves.setMatrixAt(index,leaf.matrix);

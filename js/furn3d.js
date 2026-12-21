@@ -198,8 +198,8 @@ export async function addFurniture(parent, items, reg = null) {
     c.width = c.height = 64;
     const ctx = c.getContext('2d');
     const fade = ctx.createRadialGradient(32,32,0,32,32,32);
-    fade.addColorStop(0,'rgba(30,19,9,0.45)');
-    fade.addColorStop(0.62,'rgba(30,19,9,0.25)');
+    fade.addColorStop(0,'rgba(30,19,9,0.68)');
+    fade.addColorStop(0.62,'rgba(30,19,9,0.38)');
     fade.addColorStop(1,'rgba(30,19,9,0)');
     ctx.fillStyle = fade;
     ctx.fillRect(0,0,64,64);
@@ -208,7 +208,7 @@ export async function addFurniture(parent, items, reg = null) {
     const stamp = new THREE.Object3D();
     grounded.forEach((it,i) => {
       stamp.rotation.set(-Math.PI/2,0,0);
-      stamp.position.set(it.x,0.058,it.z);
+      stamp.position.set(it.x,0.162,it.z);
       stamp.scale.set((it.fz ? it.w : it.d)*1.36,(it.fz ? it.d : it.w)*1.36,1);
       stamp.updateMatrix();
       shadows.setMatrixAt(i,stamp.matrix);
