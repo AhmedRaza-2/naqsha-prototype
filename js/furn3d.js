@@ -7,6 +7,35 @@ import { dressMaterial } from './surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOOKS, rugCanvas } from './interior.js';
 
+const detailed = {
+  sofa2:'sofa_02', sofa3:'sofa_03', armchair:'modern_arm_chair_01',
+  coffeeTable:'modern_coffee_table_01', plant:'potted_plant_04', pot:'potted_plant_04'
+};
+const finishes=new Map();
+function updateFinish(m,role) {
+  m.color.copy(m.userData.base);
+  if(role) m.color.multiply(new THREE.Color(look.fabric[role]).lerp(new THREE.Color(1,1,1),0.64));
+}
+function fitModel(model,w,h,d,turn=false,role=null) {
+  const group=new THREE.Group(), obj=model.scene.clone(true);
+  obj.traverse(n=>{
+    if(!n.isMesh) return;
+    const m=n.material;
+    if(!finishes.has(m)) {
+      const tint=role==='armchair' && !m.name.includes('pillow') ? null : role;
+      m.userData.base=m.color.clone();
+      m.userData.env0=m.envMapIntensity=0.8;
+      finishes.set(m,tint);
+      updateFinish(m,tint);
+    }
+  });
+  const {size,centre,min}=model;
+  obj.scale.set((turn?d:w)/size.x,h/size.y,(turn?w:d)/size.z);
+  obj.position.set(-centre.x,-min.y,-centre.z).multiply(obj.scale);
+  group.add(obj);
+  if(turn) group.rotation.y=Math.PI/2;
+  return group;
+}
 const DIR = new URL('../assets/furniture/', import.meta.url);
 // plan piece -> model file (alternates are used in turn so a row of counters is not one repeated copy)
 const MODEL = {
@@ -54,6 +83,12 @@ function applyPaint(e) {
   m.roughness = top ? 0.28 : metal ? 0.45 : name.startsWith('wood') ? 0.62 : 0.88;
   m.metalness = top ? 0.05 : metal ? 0.35 : 0;
   m.envMapIntensity = top ? 0.9 : name.startsWith('wood') ? 0.5 : 0.35; m.userData.env0 = m.envMapIntensity;
+  if(k==='tv') {
+    m.color.set(name==='metal'?'#111821':'#242329');
+    m.roughness=0.15;
+    m.metalness=0.42;
+    m.envMapIntensity=m.userData.env0=0.45;
+  }
   if (name === 'glass') { m.transparent = true; m.opacity = 0.55; }
   if (name === 'lamp') { m.emissive = new THREE.Color(k === 'fan' ? '#fff1d6' : look.lampShade).multiplyScalar(0.9); m.emissiveIntensity = lampGlow; }
 }
@@ -86,11 +121,12 @@ export function roleMat(role) {
 }
 
 /** Every material the furniture is painted with (for the lighting: reflections fade at night). */
-export const furnitureMaterials = () => [...[...painted.values()].map((e) => e.m), ...roles.values()];
+export const furnitureMaterials = () => [...[...painted.values()].map((e) => e.m), ...roles.values(),...finishes.keys()];
 
 /** Change the interior look: every piece already in the house is repainted, and new ones are painted that way. */
 export function setFurnitureLook(l) {
   look = l;
+  for(const [m,role] of finishes) updateFinish(m,role);
   for (const e of painted.values()) applyPaint(e);
   for (const [role, m] of roles) { m.color.set(ROLE[role](look)); if (role === 'shade') m.emissive.set(look.lampShade).multiplyScalar(0.9); }
 }
@@ -164,16 +200,34 @@ function seating(holder,it) {
     holder.add(soft(upholstered(1.13,1.08,0.43,0.2),roleMat(sd<0?'cushion0':'cushion1'),sd*(w/2-1.14),1.84,-0.24,-0.31,sd*0.24,sd*0.16));
   }
 }
-function dress(holder, it, obj) {
+// A textile sheet draped over both mattress edges. All distances are feet.
+function blanket(w,d,top,drop,role,offset) {
+  const g=new THREE.PlaneGeometry(1,1,38,18), p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i)*(w+2*drop), v=p.getY(i)*d;
+    const side=Math.max(0,Math.abs(u)-w/2);
+    const fold=Math.sin(7*u+1.3*v)+0.35*Math.cos(16*u-3*v);
+    const x=Math.sign(u)*(Math.min(Math.abs(u),w/2)+0.09*(1-Math.exp(-side*11)));
+    p.setXYZ(i,x,top-side+0.035*fold+0.065*Math.exp(-Math.abs(v-d/2)*8),offset-v+0.035*Math.cos(u*4));
+  }
+  g.computeVertexNormals();
+  const mat=roleMat(role);
+  mat.side=THREE.DoubleSide;
+  return soft(g,mat,0,0,0);
+}
+async function dress(holder, it, obj) {
   const { w, d } = it;
   if (/^bed/.test(it.k)) {
     const top = fabricTop(obj, (x, z) => z > d * 0.1 && Math.abs(x) < w * 0.56);
     if (top == null) return;
-    const tw = w + 0.12, td = d * 0.24, tz = d * 0.27;
-    holder.add(soft(new THREE.BoxGeometry(tw, 0.09, td), roleMat('throw'), 0, top + 0.05, tz));
-    for (const sd of [-1, 1]) holder.add(soft(new THREE.BoxGeometry(0.07, 0.75, td), roleMat('throw'), sd * (tw / 2), top - 0.3, tz));       // it hangs over the sides
-    if (it.k !== 'bedSingle') for (const [sd, role] of [[-1, 'cushion0'], [1, 'cushion1']]) holder.add(soft(upholstered(1.45, 1, 0.34), roleMat(role), sd * w * 0.2, top + 0.55, -d * 0.5 + 2.15, -0.42, sd * 0.08, 0));
-    else holder.add(soft(upholstered(1.3, 0.9, 0.32), roleMat('cushion0'), 0, top + 0.5, -d * 0.5 + 2.05, -0.42, 0, 0));
+    holder.add(blanket(w,d*0.64,top+0.08,0.54,'linen',d*0.165));
+    holder.add(blanket(w+0.07,d*0.22,top+0.16,0.72,'throw',d*0.29));
+    const pillows=await load('throw_pillows_01');
+    if(pillows) {
+      const pair=fitModel(pillows,Math.min(w*0.82,3.1),1.25,1.32);
+      pair.position.set(0,top-0.04,-d/2+1.76);
+      holder.add(pair);
+    } else holder.add(soft(upholstered(1.3,0.9,0.32),roleMat('cushion0'),0,top+0.5,-d/2+2.05,-0.42,0,0));
   }
 }
 
@@ -218,7 +272,14 @@ export async function addFurniture(parent, items, reg = null) {
   }
   await Promise.all(items.map(async (it) => {
     const holder = new THREE.Group();
-    if (it.k === 'sofa3' || it.k === 'sofa2' || it.k === 'armchair') seating(holder,it);
+    const sofa=it.k==='sofa3'||it.k==='sofa2';
+    const file=Object.hasOwn(detailed,it.k)?detailed[it.k]:null;
+    const model=file && await load(file);
+    if(model) {
+      const plant=it.k==='plant'||it.k==='pot';
+      const height=plant?Math.min(it.h,it.w*1.5):it.k==='sofa2'?2.36:it.h;
+      holder.add(fitModel(model,it.w,height,it.d,it.k==='coffeeTable',sofa?'sofa':it.k==='armchair'?'armchair':null));
+    } else if (sofa || it.k === 'armchair') seating(holder,it);
     else if (it.k === 'fridge') {
       const steel=new THREE.MeshStandardMaterial({color:'#9dabb1',metalness:0.76,roughness:0.32,envMapIntensity:1.3});
       const trim=new THREE.MeshStandardMaterial({color:'#202329',metalness:0.5,roughness:0.42});
@@ -249,7 +310,7 @@ export async function addFurniture(parent, items, reg = null) {
       obj.scale.set(sx, sy, sz);
       obj.position.set(-m.centre.x * sx, -m.min.y * sy, -m.centre.z * sz);   // centred on the footprint, standing on y = 0
       holder.add(obj);
-      try { dress(holder, it, obj); } catch { /* a piece without upholstery stays as it is */ }
+      try { await dress(holder, it, obj); } catch { /* a piece without upholstery stays as it is */ }
     }
     holder.rotation.y = Math.atan2(it.fx, it.fz);                          // the models face +Z
     holder.position.set(it.x, it.y + (it.k === 'rug' || (OPTS[it.k] || {}).flat ? 0.085 : 0.065), it.z);   // clear of the floor plane (0.03, 0.05 in a bath / dressing room): no flicker where they touch

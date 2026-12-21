@@ -75,6 +75,7 @@ export function createAmbience(renderer) {
     tex = new THREE.CanvasTexture(sky); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
     S.scene.background = tex;
     old?.dispose();
+    if(S.tray) S.tray.emissiveIntensity=S.mCeil.emissiveIntensity;
     return { fill: k.fill, night, glow: k.glow };
   }
   return { apply, forget() { mats = null; matsFor = null; }, dispose() { tex?.dispose(); } };

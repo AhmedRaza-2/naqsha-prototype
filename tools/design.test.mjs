@@ -155,3 +155,26 @@ test('both exterior stair positions need aligned flights and a public terrace ex
     assert.equal(hasOpenStair(ground,upper),false);
   }
 });
+
+import {readFileSync} from 'node:fs';
+test('interior GLBs are self-contained with a compact transfer size',()=>{
+  let bytes=0;
+  for(const file of ["sofa_02","sofa_03","modern_arm_chair_01","modern_coffee_table_01","potted_plant_04","throw_pillows_01"]) {
+    const b=readFileSync(new URL('../assets/furniture/'+file+'.glb',import.meta.url));
+    bytes+=b.length;
+    assert.equal(b.toString('ascii',0,4),'glTF');
+    assert.equal(b.readUInt32LE(4),2);
+    assert.equal(b.readUInt32LE(8),b.length);
+    const end=20+b.readUInt32LE(12);
+    const g=JSON.parse(b.toString('utf8',20,end));
+    assert.equal(end+8+g.buffers[0].byteLength,b.length);
+    assert.ok(g.meshes.length && g.images.length);
+    for(const image of g.images){
+      assert.ok(!image.uri);
+      const view=g.bufferViews[image.bufferView];
+      assert.ok(view.byteOffset+view.byteLength<=g.buffers[0].byteLength);
+      assert.equal(b.readUInt16BE(end+8+view.byteOffset),0xffd8);
+    }
+  }
+  assert.ok(bytes<2300000);
+});

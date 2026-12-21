@@ -204,6 +204,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mInt = texMat('plaster-fine', { color: st.interior, roughness: 0.92, envMapIntensity: 0.55 }, 9);
   const mDownlight = new THREE.MeshBasicMaterial({ color: '#fff4d6' });
   const mCeil = new THREE.MeshStandardMaterial({ color: '#f6f4ef', roughness: 0.95, emissive: '#f6f4ef', emissiveIntensity: 0.42, envMapIntensity: 0.2 });     // lit from below by the room: a ceiling gets no sky light of its own and looked brown
+  const furnitureFloors=[];
   const decorRegs = [];                                            // per storey: what a change of interior look redraws
   const mSkirt = mat('#d4cbc0', { roughness: 0.55 });
   const mTrim = mat(st.trim, { roughness: 0.7 }), mAccent = mat(st.accent, { roughness: 0.75 });
@@ -232,6 +233,21 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       float cornice=exp(-abs(10.0-y)*2.1);
       diffuseColor.rgb *= 0.94-0.43*foot-0.29*cornice;
       diffuseColor.rgb += vec3(0.32,0.17,0.055)*exp(-abs(9.55-y)*3.1);
+    `);
+  };
+  // A recessed tray with soft indirect light, baked into one shared material.
+  const tray=mCeil.clone();
+  tray.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 ceilingUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nceilingUV=uv;');
+    shader.fragmentShader='varying vec2 ceilingUV;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      #include <emissivemap_fragment>
+      vec2 rim=min(ceilingUV,1.0-ceilingUV);
+      float edge=min(rim.x,rim.y);
+      float shade=0.55+0.45*smoothstep(0.0,0.08,edge);
+      diffuseColor.rgb*=shade;
+      totalEmissiveRadiance*=shade;
+      totalEmissiveRadiance+=vec3(0.46,0.28,0.12)*exp(-abs(edge-0.115)*29.0);
     `);
   };
   const porcelain=texMat('marble-warm',{roughness:0.35,envMapIntensity:0.8},5);
@@ -717,16 +733,17 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     for (const r of L.rooms) if (!r.parent) {
       if(outdoor && r.type==='stairs') continue;
       const cut=!upper && atrium?.lower===r.id;
+      const recessed=furniture && !cut && ['lounge','drawing','dining','bed'].includes(r.type) && Math.min(r.w,r.d)>8;
       for(const p of cutPanels(r,[cut && atrium])) {
-        plane(p.x,p.x+p.w,p.z,p.z+p.d,H-0.02,mCeil,walls).rotation.x=Math.PI/2;
+        plane(p.x,p.x+p.w,p.z,p.z+p.d,H-0.02,recessed?tray:mCeil,walls).rotation.x=Math.PI/2;
       }
       if(cut) continue;
       // Downward-facing recessed perimeter. Invisible from above in a cutaway.
-      if (furniture && ['lounge','drawing','dining','bed'].includes(r.type) && Math.min(r.w,r.d)>8) {
+      if (recessed) {
         const strip = (a,b,c,d,y,m) => {
           plane(r.x+a,r.x+b,r.z+c,r.z+d,H-y,m,walls).rotation.x=Math.PI/2;
         };
-        for (const [t,gap,y,m] of [[0.45,0.85,0.19,mCeil],[1.3,0.07,0.18,mDownlight]]) {
+        for (const [t,gap,y,m] of [[0.45,0.85,0.19,mCeil],[1.3,0.055,0.18,stripLight]]) {
           for (const z of [t,r.d-t-gap]) strip(t,r.w-t,z,z+gap,y,m);
           for (const x of [t,r.w-t-gap]) strip(x,x+gap,t+gap,r.d-t-gap,y,m);
         }
@@ -770,7 +787,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     }
     curColl.push(...furnitureColliders(pieces));
     if (furniture) {
-      const furn = new THREE.Group(); walls.add(furn);
+      const furn = new THREE.Group(); walls.add(furn); furnitureFloors.push(furn);
       const reg = { rugs: [], art: [] };
       const dec = buildDecor(L, pieces, lk || LOOKS.modern, styleId);
       furn.add(dec.group); reg.art = dec.reg.art; decorRegs.push(reg);
@@ -1677,7 +1694,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   /** Every material that mirrors the surroundings, with its daylight strength (the lighting dims them at night). */
   const envMaterials = () => { const set = new Set(furnitureMaterials()); scene.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) set.add(m); }); for (const m of set) if (m.userData.env0 == null) m.userData.env0 = m.envMapIntensity; return [...set]; };
-  return { facadeUpper: facU, hemi, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
+  return { facadeUpper: facU, furnitureFloors, hemi, tray, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
 }
 
 function disposeScene(scene) {

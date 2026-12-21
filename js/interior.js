@@ -83,7 +83,22 @@ export function rugCanvas(look, w, d) {
     loz(rx, ry, r.a); loz(rx * 0.74, ry * 0.74, r.base); loz(rx * 0.42, ry * 0.42, r.b);
     for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { g.fillStyle = rgba(r.a, 0.85); g.beginPath(); g.moveTo(cx + sx * (W / 2 - m * 2.2), cy + sy * (H / 2 - m * 2.2)); g.lineTo(cx + sx * (W / 2 - m * 2.2 - W * 0.13), cy + sy * (H / 2 - m * 2.2)); g.lineTo(cx + sx * (W / 2 - m * 2.2), cy + sy * (H / 2 - m * 2.2 - W * 0.13)); g.closePath(); g.fill(); }
   }
-  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '0,0,0'},${rnd() * 0.05})`; g.fillRect(rnd() * W, rnd() * H, 2, 2); }      // the weave
+  // Broken weft and a finer border soften the flat geometric dye.
+  for(let y=0;y<H;y+=2) {
+    g.fillStyle=rgba(r.base,0.08+rnd()*0.28);
+    g.fillRect(0,y,W,1);
+  }
+  for(let x=0;x<W;x+=3) {
+    g.fillStyle=rgba(r.a,rnd()*0.12);
+    g.fillRect(x,0,1,H);
+  }
+  for(let i=0;i<4;i++) {
+    const edge=W*0.012+i*2;
+    g.strokeStyle=rgba(i%2?r.b:r.a,0.54);
+    g.lineWidth=0.8;
+    g.strokeRect(edge,edge,W-2*edge,H-2*edge);
+  }
+  for (let i = 0; i < 7800; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '0,0,0'},${rnd() * 0.05})`; g.fillRect(rnd() * W, rnd() * H, 2, 2); }      // the weave
   return c;
 }
 
@@ -102,7 +117,7 @@ export function artCanvas(look, w, h, seed = 1) {
     g.fillStyle = ink(seed + 1); g.beginPath(); g.arc(W * (0.72 + rnd() * 0.08), H * (0.26 + rnd() * 0.1), W * 0.09, 0, 7); g.fill();
   } else {                                                          // a landscape in layers: sky, far hills, near hills
     const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, rgba(ink(3), 1)); gr.addColorStop(1, a.paper); g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    g.fillStyle = rgba(ink(1), 0.9); g.beginPath(); g.arc(W * (0.3 + rnd() * 0.4), H * 0.34, W * 0.07, 0, 7); g.fill();
+    g.fillStyle = rgba(ink(1), 0.9); g.beginPath(); g.arc(W * (seed%2?0.25:0.76), H * (seed%2?0.24:0.42), W * (seed%2?0.12:0.045), 0, 7); g.fill();
     for (let k = 0; k < 3; k++) {
       g.fillStyle = rgba(ink(k === 1 ? 2 : 0), 0.55 + k * 0.2); g.beginPath(); g.moveTo(0, H);
       const y0 = H * (0.5 + k * 0.14), ph = rnd() * 6;

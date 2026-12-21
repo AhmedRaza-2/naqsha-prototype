@@ -89,7 +89,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function bind(newS, keepPos) {
     if (S) { scene.remove(person); disposeScene(S.scene); }
     S = newS; scene = S.scene; roofG = S.roofG; colliders = S.colliders; upperColliders = S.upperColliders; roofColliders = S.roofColliders; stairs = S.stairs; doors = S.doors;
-    pool = Array.from({ length: lightweight ? 4 : 6 }, () => { const p = new THREE.PointLight('#ffe9c8', 30, 26, 2); scene.add(p); return p; });
+    pool = Array.from({ length: lightweight ? 3 : 5 }, () => { const p = new THREE.PointLight('#ffe9c8', 30, 26, 2); scene.add(p); return p; });
     amb.forget(); applyTime();
     person ||= makePerson();
     scene.add(person);
@@ -127,7 +127,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function applyTime() {
     if (!S) return;
     light = amb.apply(S, time);
-    for (const p of pool) { p.intensity = 30 * light.fill; p.color.set(light.night > 0.4 ? '#ffd7a0' : '#ffe9c8'); }
+    for (const p of pool) { p.intensity = (p.userData.power || 30) * light.fill; p.color.set(light.night > 0.4 ? '#ffd7a0' : '#ffe9c8'); }
     shadowDirty = true;
   }
   function setTime(t) { time = Math.max(0, Math.min(1, t)); applyTime(); placeLights(); }
@@ -261,9 +261,10 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       }
       // A room should read as a whole, even with a sofa tucked against one wall.
       const angle=Math.atan2(cz-z,cx-x);
+      const halfView=Math.atan(Math.tan(vfov()*Math.PI/360)*camera.aspect);
       const cropped=seats.filter(f=>{
         const delta=Math.atan2(f.z-z,f.x-x)-angle;
-        return Math.cos(delta)<Math.cos(state.fov*Math.PI/400);
+        return Math.cos(delta)<Math.cos(halfView*0.9);
       }).length;
       const score = (hidden?-100:0) - cropped*6 + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
       if (!best || score > best.score) best={x,z,score};
@@ -282,7 +283,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     return true;
   }
   function setFov(v) { state.fov = Math.max(70, Math.min(115, v)); }                 // the loop eases the camera towards it
-  const vfov = () => camera.aspect < 1 ? 62+(state.fov-70)*0.55 : Math.max(40, Math.min(83, 2 * Math.atan(Math.tan((state.fov * Math.PI) / 360) / Math.max(0.3, camera.aspect)) * 180 / Math.PI));
+  const vfov = () => camera.aspect < 1 ? Math.min(96,71+(state.fov-70)*0.62) : Math.max(40, Math.min(83, 2 * Math.atan(Math.tan((state.fov * Math.PI) / 360) / Math.max(0.3, camera.aspect)) * 180 / Math.PI));
 
   // ---------- doors ----------
   const hint = () => (state.inS ? (state.lastH > STOREY / 2 ? 1 : 0) : state.floor);   // on a turning stair, the floor at its foot is the one the visitor came from
@@ -324,7 +325,12 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function placeLights() {
     const moving = MOVING.has(state.mode), lvl = moving ? level() : (U && state.cutaway !== 'ground' ? 1 : 0), here = lvl ? U : L;
     const cx = !moving ? orbit.target.x : person.visible ? person.position.x : camera.position.x, cz = !moving ? orbit.target.z : person.visible ? person.position.z : camera.position.z;
-    const rooms = here.rooms.filter((r) => !r.parent).map((r) => ({ r, d: Math.hypot(r.x + r.w / 2 - cx, r.z + r.d / 2 - cz) })).sort((a, b) => a.d - b.d);
+    // Rank by distance to the room envelope. A long lounge keeps its light
+    // even if a neighbouring bathroom centre is closer to the visitor.
+    const rooms=here.rooms.filter(r=>!r.parent && !r.annex && r.type!=='stairs').map(r=>{
+      const dx=Math.max(r.x-cx,0,cx-r.x-r.w), dz=Math.max(r.z-cz,0,cz-r.z-r.d);
+      return {r,d:Math.hypot(dx,dz)};
+    }).sort((a,b)=>a.d-b.d);
     // a lamp keeps its room while that room stays among the nearest few; reshuffling them every step made the light jump (a flicker)
     const want = rooms.slice(0, pool.length), key = (r) => lvl + ':' + r.id;
     const keep = new Set(want.map((it) => key(it.r)));
@@ -335,7 +341,11 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       const p = free.shift(); if (!p) break;
       dirty = true;
       p.userData.key = key(it.r); taken.add(p.userData.key);
-      p.position.set(it.r.x + it.r.w / 2, lvl * STOREY + 8.4, it.r.z + it.r.d / 2);
+      const {r}=it;
+      p.userData.power=Math.max(23,Math.min(54,Math.sqrt(r.w*r.d)*3.25));
+      p.intensity=p.userData.power*light.fill;
+      p.distance=Math.min(21,Math.max(12,Math.max(r.w,r.d)*1.12));
+      p.position.set(r.x+r.w/2,lvl*STOREY+8.6,r.z+r.d/2);
     }
     for (const p of pool) p.visible = !!p.userData.key && keep.has(p.userData.key) && (moving || light.night > 0.25);      // outside views: the rooms are lit only once it gets dark
   }
@@ -701,11 +711,20 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     dirty = false;
     if (shadowDirty || state.mode === 'follow') { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     // a slow machine: draw fewer pixels first, then a smaller shadow map
-    fps += ((1 / Math.max(dt, 0.001)) - fps) * 0.05;
+    fps += (Math.min(90,1 / Math.max(dt, 0.001)) - fps) * 0.08;
     if ((slowT = fps < 32 ? slowT + dt : 0) > 1.2) {
       slowT = 0;
       if (pxRatio > 0.75) { pxRatio = Math.max(0.75, Math.min(renderer.getPixelRatio(), pxRatio) - 0.25); resize(); }
       else if (S.sun.shadow.mapSize.x > 1024) { S.sun.shadow.mapSize.set(1024, 1024); S.sun.shadow.map?.dispose(); S.sun.shadow.map = null; shadowDirty = true; }
+    }
+    // In closed rooms the slab occludes furniture on the other storey.
+    // Keep both sets for the stairs, gallery, cutaway and exterior views.
+    if(lightweight && U && S.furnitureFloors.length===2) {
+      const lv=state.floor, here=lv?U:L;
+      const inside=state.mode==='walk' && !state.inS && !onRoof() && !U.gallery &&
+        here.rooms.some(r=>r.type!=='stairs' && camera.position.x>r.x+0.4 &&
+          camera.position.x<r.x+r.w-0.4 && camera.position.z>r.z+0.4 && camera.position.z<r.z+r.d-0.4);
+      S.furnitureFloors.forEach((group,i)=>{ group.visible=!inside || i===lv; });
     }
     renderer.render(scene, camera);
     updatePins();
