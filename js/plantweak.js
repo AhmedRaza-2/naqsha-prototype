@@ -740,18 +740,18 @@ export function addPorchRoom(plan, porch) {
 // Fits compact plots with a full-depth side parking bay.
 export function frontStairPlan(plan) {
   const {w,d}=plan.plot;
-  if(plan.beds!==2 || w<25 || w>29 || d<45 || w*d>1350) return null;
+  if(![1,2].includes(plan.beds) || w<25 || w>29 || d<45 || w*d>1350) return null;
   const room=(t,bath)=>({k:'room',t,...(bath?{bath}:{})});
   const across=(sizes,...kids)=>({k:'V',sizes,kids});
   const stair=5.5, parking=10.5, front=12.5;
   const bedDepth=Math.min(14,Math.floor((d-front-9)*1.08)/2);
   const living=d-front-9-bedDepth;
-  const split=Math.floor(w)/2;
+  const split=plan.beds===1?w-9:Math.floor(w)/2;
   return {...plan,frontStair:true,style:'compact',tree:{k:'H',sizes:[5,front,living,bedDepth],kids:[
     room('lawn'),
     across([stair,w-parking-stair],room('stairs'),room('drawing',plan.baths===3?[3.5,5,'L']:null),room('porch')),
-    across([w-6.5],room('lounge'),room('kitchen')),
-    across([split],room('master',[4,7,'R']),room('bed',[4,7,'L'])),
+    plan.beds===1?room('lounge'):across([w-6.5],room('lounge'),room('kitchen')),
+    across([split],room('master',[4,7,'R']),plan.beds===1?room('kitchen'):room('bed',[4,7,'L'])),
     room('void')
   ]}};
 }

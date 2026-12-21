@@ -227,11 +227,11 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     strictStairs = false;
     items = await run({ n: 10 });
   }
-  if (items.length && request.storeys===2 && !sepStairs && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
-    const plan=frontStairPlan({plot,beds:request.beds,baths:2,storeys:2,focus:request.focus,tidy:request.tidy});
-    if(plan && (request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
+  if (request.storeys===2 && !sepStairs && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
+    const plan=frontStairPlan({plot,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
+    if(plan && (request.beds===1 || request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
       const text=serialize(plan), checks=treeCheck(plan,plan.beds);
-      const variant={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant:'Front stair · wide lounge · two attached baths'};
+      const variant={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant:plan.beds===1?'Full-width lounge · rear kitchen · one attached bath':'Front stair · wide lounge · two attached baths'};
       if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(variant)) items.push(variant);
     }
   }
@@ -363,16 +363,21 @@ export function stackedUpper(ground) {
   if(!fb || !ground.plan.frontStair) return null;
   const {box,up}=fb, {w,d}=ground.plot;
   const porch=ground.rects.find(r=>r.t==='porch');
-  const rear=ground.rects.filter(r=>['bed','master'].includes(r.t)).sort((a,b)=>a.x-b.x);
+  const three=ground.beds===1;
+  const rear=ground.rects.filter(r=>['bed','master'].includes(r.t) || (three && r.t==='kitchen')).sort((a,b)=>a.x-b.x);
   if(rear.length!==2 || !porch || up.x!==0 || up.y!==0 || rear[0].y!==rear[1].y) return null;
   const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[
     {k:'V',sizes:[up.w,porch.x-box.x-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
     {k:'room',t:'lounge'},
     {k:'V',sizes:[rear[0].w],kids:rear.map(r=>({k:'room',t:r.t,bath:r.bath?.slice()}))}
   ]};
-  const plan={plot:ground.plot,floor:1,box,up,beds:2,baths:2,tree:wrap(w,d,box,local)};
-  const checks=treeCheck(plan,2),rects=treeRects(plan);
-  if(checks.some(c=>c.level!=='ok') || outlineGap(rects,ground.rects)>0 || stackShare(rects,ground.rects)<1) return null;
+  if(three) {
+    local.kids[0].kids[1]={k:'room',t:'bed',bath:[3.5,5,'L']};
+    local.kids[2]={k:'V',sizes:[w/2],kids:[{k:'room',t:'master',bath:[4,7,'R']},{k:'room',t:'bed',bath:[4,7,'L']}]};
+  }
+  const plan={plot:ground.plot,floor:1,box,up,beds:three?3:2,baths:three?3:2,tree:wrap(w,d,box,local)};
+  const checks=treeCheck(plan,plan.beds),rects=treeRects(plan);
+  if(checks.some(c=>c.level==='err'||(!three && c.level!=='ok')) || outlineGap(rects,ground.rects)>0 || (!three && stackShare(rects,ground.rects)<1)) return null;
   return {plan,checks,rects,text:serialize(plan),score:score(checks)};
 }
 
@@ -499,9 +504,9 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
       if (p !== cur.plan) { const rects = treeRects(p), checks = treeCheck(p, prefs.beds); if (!checks.some((c) => c.level === 'err')) cur = { ...cur, plan: p, rects, checks, grid: undefined }; } }       // rooms that are not offered (store, study) are left out upstairs too, when the plan still passes without them
     return cur;
   });
-  if(prefs.beds===2 && !prefs.upDrawing && !prefs.upOver && mode!=='without') {
+  if(!prefs.upDrawing && !prefs.upOver && (ground.beds===1?mode!=='with':mode!=='without')) {
     const aligned=stackedUpper(ground);
-    if(aligned && !opts.exclude?.has(aligned.text)) items.unshift(aligned);
+    if(aligned && aligned.plan.beds===prefs.beds && !opts.exclude?.has(aligned.text)) items.unshift(aligned);
   }
   for (const it of items) it.review=planToLayout(it,0,true).review;
   items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);

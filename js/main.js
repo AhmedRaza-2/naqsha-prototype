@@ -1,3 +1,4 @@
+import { applyExtra } from './gallery.js';
 import { PRESETS, MARLA, ruleFor } from './layout.js';
 import { planSVG } from './svg.js';
 import { STYLES, STYLE_IDS, SITE_DEFAULT } from './styles.js';
@@ -557,6 +558,7 @@ const setShown = (el, on) => { el.style.display = on ? '' : 'none'; };
 // It is only taken away if the model that arrives turns out not to know two-storey houses.
 function syncFloors() {
   const two = floors() === 2;
+  $('bedSplit').hidden=!two;
   $('roomhelp').textContent = two ? 'Set room counts separately for each floor. Switch tabs to edit upstairs.' : 'Use + and − for room counts. Select the extras you want to include.';
   setShown($('pupl'), two); setShown($('pupbl'), two); setShown($('pterrl'), two);
   document.querySelectorAll('#fseg [data-f], #fseg2 [data-f]').forEach((b) => { const on = +b.dataset.f === (two ? 2 : 1); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
@@ -571,6 +573,14 @@ function syncFloors() {
   sel.value = ub;
   readPlot();
 }
+for(const btn of document.querySelectorAll('[data-down]')) btn.onclick=()=>{
+  const down=Number(btn.dataset.down);
+  userBeds=true;
+  $('pb').value=down;
+  $('pup').value=4-down;
+  syncFloors();
+  $('splitNote').textContent=down+' downstairs and '+(4-down)+' upstairs requested. Check the bedroom totals on each plan.';
+};
 $('pfloors').addEventListener('change', syncFloors);
 $('pup').addEventListener('change', syncFloors);
 // washrooms: one per bedroom + a guest washroom, + a common one off the lounge above 6 marla (same as max_baths)
@@ -663,7 +673,7 @@ async function generate(regen, btnId) {
       ? 'No layout with a car porch fits this plot with your other choices, so these may not have one.'
       : 'Every layout the model drafted for this plot has a car porch, so these keep it.']);
     // a bedroom count this plot cannot hold on one floor: the closest count that fits, with the usual washrooms
-    const fitBeds = Math.min(Math.max(beds, minBedsFor(S.plot.w, S.plot.d)), maxBedsFor(S.plot.w, S.plot.d));
+    const fitBeds = Math.min(Math.max(beds, S.prefs.storeys===2?1:minBedsFor(S.plot.w, S.plot.d)), maxBedsFor(S.plot.w, S.plot.d));
     if (fitBeds !== beds) {
       const fit = [{ ...S.prefs, beds: fitBeds, baths: fitBeds + 1, focus: 'balanced', porch: 'any' },
         beds > fitBeds ? `${beds} bedrooms do not fit on ${S.prefs.storeys === 2 ? 'the ground floor' : 'one floor'} of ${S.plot.w} x ${S.plot.d} ft, so these are the closest layouts, with ${fitBeds}.${S.prefs.storeys === 2 ? '' : ' Choose 2 floors to fit more bedrooms.'}`
@@ -739,13 +749,15 @@ async function generate(regen, btnId) {
 function readPrefs() {
   const sbv = (id) => { const v = $(id).value.trim(); return v === '' ? undefined : Math.max(0, toFt(+v)); };
   const setbacks = Object.fromEntries(Object.entries({ front: sbv('psbf'), rear: sbv('psbb'), side: sbv('psbs') }).filter(([, v]) => Number.isFinite(v)));
-  const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(['store', 'study']))];
-  return { priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
+  const extra=$('extraSpace').value;
+  const keepUtility=extra==='store'||(extra==='auto' && +$('pw').value*+$('pd').value>=2200);
+  const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(keepUtility?[]:['store', 'study']))];
+  return { extra, priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
     setbacks: Object.keys(setbacks).length ? setbacks : null, entrance: $('pentr').value, stairs: $('pstairs').value,
     lawn: $('plawn').value, omit, guestBath: $('pgbath').value,
     storeys: floors(), upBeds: +$('pup').value, upBaths: +$('pupbaths').value, terrace: $('pterr').value, upDrawing: $('pupdraw').value === 'yes', upOver: $('pupover').value === 'yes' };
 }
-const GROUND = ['priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
+const GROUND = ['extra','priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
 const FIRST = ['upBeds', 'upBaths', 'terrace', 'upDrawing', 'upOver'];
 const same = (a, b, keys) => keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
@@ -768,6 +780,7 @@ $('gen').onclick = async () => {
   if (clash) { $('formerr').hidden = false; $('formerr').textContent = localize('One thing first: ' + clash.text + ' Pick an answer in "Your house" above.'); $('advice').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   S.porchBase = {};
   S.prefs = readPrefs();
+  S.site.extra=S.prefs.extra;
   S.beds = S.prefs.beds;
   S.site.cars = Math.max(1, S.prefs.cars); S.site.carsAsked = S.prefs.cars; S.site.openKitchen = S.prefs.openKitchen;                       // how many cars the 3D scene parks
   S.seen = new Set(); S.upperLayouts = []; S.up = null;
@@ -780,7 +793,7 @@ $('regen').onclick = () => {
     Object.assign(S.prefs, Object.fromEntries(GROUND.map((k) => [k, now[k]])));
     S.site.cars = Math.max(1, S.prefs.cars); S.site.carsAsked = S.prefs.cars;
     S.site.openKitchen = S.prefs.openKitchen;
-    S.beds = S.prefs.beds; S.seen = new Set(); S.upperLayouts = []; S.up = null; $('uerr').hidden = true;
+    S.site.extra=S.prefs.extra; S.beds = S.prefs.beds; S.seen = new Set(); S.upperLayouts = []; S.up = null; $('uerr').hidden = true;
   }
   S.porchBase = {};
   generate(!changed, 'regen');
@@ -815,14 +828,17 @@ function layoutCard(L, i) {
     const depth=(r.z+r.d/2-L.B.z)/L.B.d;
     return r.name+' '+(depth<0.35?'front':depth>0.65?'rear':'middle')+' '+(r.x+r.w/2<L.B.x+L.B.w/2?'left':'right');
   };
-  const flow = '<p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
+  const flow = '<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
     + (S.prefs.openLiving ? '<p class="fine">'+flowLabel+'</p>' : '')
     + (S.prefs.openKitchen ? '<p class="fine">'+(L.openKitchen?'Open kitchen':'Kitchen retained a door due to wall clearance')+'</p>':'');
   const U = S.prefs.storeys === 2 && L.uppers ? L.uppers[L.upPick ?? 0] : null;
   if (!U) return `${planSVG(L)}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
   const uw = U.checks.length - U.score;
-  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor</figcaption>${planSVG(U, { maxW: 350, maxH: 470, labels: true })}</figure></div>`
-    + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
+  const gallery=applyExtra(L,U,S.prefs.extra);
+  const detail=S.prefs.extra==='atrium'?(gallery?'Double-height lounge · '+fmtArea(gallery.w*gallery.d)+' void in 3D':'No clear gallery space in this pair'):'';
+
+  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { maxW: 350, maxH: 470, labels: true })}</figure></div>`
+    + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${detail}</p><p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
     + `<span class="badge ${warn || uw ? 'w' : ''}">${L.score}/${L.checks.length} and ${U.score}/${U.checks.length} checks passed</span>`;
 }
 function renderLayouts() {
@@ -895,7 +911,7 @@ $('to3').onclick = async () => {
   S.seenUp = new Set();
   const L = S.sel;
   if (L.uppers && L.upKey === upKeyOf(L) && L.upTerrace === S.prefs.terrace) {      // the first floors drafted with the houses still fit
-    S.upperLayouts = L.uppers.slice(); S.up = null; S.upNote = L.upNote || '';
+    L.uppers.forEach(u=>applyExtra(L,u,S.prefs.extra)); S.upperLayouts = L.uppers.slice(); S.up = null; S.upNote = L.upNote || '';
     S.upperLayouts.forEach((u) => S.seenUp.add(u.text));
     upEditor?.destroy(); upEditor = null; upIdx = -1; upEditState.clear(); $('ueditor').hidden = true;
     renderUpper();
@@ -936,8 +952,9 @@ async function upperFor(ground, { regen, quick = false, retry = false }, onStatu
     onStatus(String(m).replace(q[0], `(${shownPct}%)`));
   };
   for (const [beds, baths, msg] of quick ? tries.slice(0, 1) : tries) {                // quick: the houses are drafted without the step-downs
-    const layouts = await upperLayouts(ground, { beds, baths, terrace, upDrawing, upOver: S.prefs.upOver, upOmit: ['store', 'study'] }, status,
+    const layouts = await upperLayouts(ground, { beds, baths, terrace, upDrawing, upOver: S.prefs.upOver, upOmit: S.prefs.omit.filter(k=>['store','study'].includes(k)) }, status,
       { exclude: regen ? S.seenUp : new Set(), temperature: regen || retry ? 0.95 : 0.8, n: regen || retry ? 18 : 12, quick });
+    layouts.forEach(u=>applyExtra(ground,u,S.prefs.extra));
     if (layouts.length) return { layouts, note: [msg, layouts.note].filter(Boolean).join(' ') };
     if (regen) break;                                            // Regenerate keeps the request; only the first try relaxes it
   }
@@ -1022,6 +1039,7 @@ function selectUpper(idx) {
       return L;
     },
     onChange: (L, live) => {
+      applyExtra(S.sel,L,S.prefs.extra);
       S.upperLayouts[idx] = S.up = L;
       if (S.sel.uppers) S.sel.uppers[idx] = L;
       showUpperChecks();
@@ -1199,6 +1217,7 @@ function bindFacade() {
     const i2 = S.upperLayouts.findIndex((l) => l.id === S.up.id);
     const L2 = relayout(next, i2 < 0 ? 0 : i2);
     L2.tag = S.up.tag;
+    applyExtra(S.sel,L2,S.prefs.extra);
     S.upperLayouts[i2 < 0 ? 0 : i2] = S.up = L2;
     note($('fbalc').value === '1' ? 'A balcony and its door were added in front of the first floor; the rooms are as they were.' : '');
     drawStyleCards();

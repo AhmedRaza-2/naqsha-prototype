@@ -100,7 +100,13 @@
               </div>
             </div>
             <p class="fieldhelp" id="roomhelp">Use + and − for room counts. Select the extras you want to include.</p>
+            <div id="bedSplit" hidden>
+              <span class="swlabel">Four bedrooms across two floors</span>
+              <div class="splitOptions"><button class="btn sm" type="button" data-down="1">1 down · 3 up</button><button class="btn sm" type="button" data-down="2">2 down · 2 up</button><button class="btn sm" type="button" data-down="3">3 down · 1 up</button></div>
+              <p class="fine" id="splitNote">One downstairs leaves more room for living. Upstairs space depends on the stair position.</p>
+            </div>
             <div id="ffhost"></div>
+            <label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></label>
             <div class="advice" id="advice" aria-live="polite"></div>
           </div>
 

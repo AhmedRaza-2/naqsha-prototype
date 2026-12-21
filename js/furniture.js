@@ -367,13 +367,19 @@ function furnishRoom(room, L, ops) {
 
   // Kitchen: counters in runs along the walls, the sink where a window is, the hob with a hood, the fridge at the end.
   function kitchen() {
+    // Fit the tall unit first. Leave a working aisle and keep glazing clear.
+    const fridge=onWall('fridge',{clear:2.6,score:(s,fp)=>{
+      const aisle=frontZone(fp,s.fx,s.fz,2.6);
+      return Math.abs(s.along)-Math.abs(nearDoor(s.cx,s.cz)-4)*0.3
+        - (doors.some(d=>overlap(aisle,d))?30:0);
+    }});
     const U = CAT.counter.d;
     const runs = [];                                                             // free stretches along each wall
     const wallSegs = (wall) => {
       const horiz = wall === 'S' || wall === 'N';
       const lo = horiz ? inner.x0 : inner.z0, hi = horiz ? inner.x1 : inner.z1;
       const cuts = [];
-      for (const b of blockers) {
+      for (const b of fridge?[...blockers,fridge.fp,fridge.reserve]:blockers) {
         const probe = horiz
           ? { x0: lo, x1: hi, z0: wall === 'S' ? inner.z0 : inner.z1 - U, z1: wall === 'S' ? inner.z0 + U : inner.z1 }
           : { x0: wall === 'W' ? inner.x0 : inner.x1 - U, x1: wall === 'W' ? inner.x0 + U : inner.x1, z0: lo, z1: hi };
@@ -439,17 +445,17 @@ function furnishRoom(room, L, ops) {
       }
     });
     const start = items.length;
-    const q1 = ['fridge'];
-    if (spare >= 2) q1.push('counter');
+    const q1 = [];
+
     q1.push('sink');
-    if (spare >= 4.4) q1.push('counter');
+    if (spare >= 1.4) q1.push('counter');
     q1.push('stove');
     for (let i = 0; i < 12; i++) q1.push('counter');
     fill(q1);
     const got = (k) => items.some((i) => i.k === k);
     if (!(got('stove') && got('sink'))) {                                         // not everything fitted: start again with the units that matter, no spare counters
       items.length = start;
-      fill(['sink', 'stove', 'fridge', ...Array(12).fill('counter')]);
+      fill(['sink', 'stove', ...Array(12).fill('counter')]);
     }
     // a small table for breakfast when the kitchen is big
     if (area >= 120) { const tab = island('tableDining4', { cat: 'tableDining4', pad: 2.2, w: 3.6, d: 2.6, score: (x, z) => -Math.hypot(x - centre.x, z - centre.z) }); if (tab) { at('chair', tab.x - 2.3, tab.z, 1, 0, { soft: true }); at('chair', tab.x + 2.3, tab.z, -1, 0, { soft: true }); } }

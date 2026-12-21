@@ -130,7 +130,8 @@ function fabricTop(obj, test) {
 /** A made bed (a throw across the foot, two cushions against the pillows) and a sofa with cushions: the things that make a room look lived in. */
 function upholstered(w,h,d,r = 0.14) {
   // Round the edges in local feet, preserving the flat seams between cushions.
-  const g = new THREE.BoxGeometry(w,h,d,8,8,8);
+  const segments=r<0.08?3:6;
+  const g = new THREE.BoxGeometry(w,h,d,segments,segments,segments);
   const p = g.attributes.position, n = g.attributes.normal;
   const v = new THREE.Vector3(), core = new THREE.Vector3();
   const limit = new THREE.Vector3(w/2-r,h/2-r,d/2-r);
@@ -218,6 +219,19 @@ export async function addFurniture(parent, items, reg = null) {
   await Promise.all(items.map(async (it) => {
     const holder = new THREE.Group();
     if (it.k === 'sofa3' || it.k === 'sofa2' || it.k === 'armchair') seating(holder,it);
+    else if (it.k === 'fridge') {
+      const steel=new THREE.MeshStandardMaterial({color:'#9dabb1',metalness:0.76,roughness:0.32,envMapIntensity:1.3});
+      const trim=new THREE.MeshStandardMaterial({color:'#202329',metalness:0.5,roughness:0.42});
+      const {w,d,h}=it;
+      const part=(a,b,c,x,y,z,m,r=0.025)=>holder.add(soft(upholstered(a,b,c,r),m,x,y,z));
+      part(w,h,d-0.16,0,h/2,-0.08,trim,0.07);
+      for(const side of [-1,1]) {
+        part(w/2-0.035,h*0.69,0.15,side*w/4,h*0.645,d/2-0.08,steel);
+        part(0.045,1.45,0.08,side*0.11,h*0.56,d/2+0.035,trim,0.018);
+      }
+      part(w-0.04,h*0.28,0.15,0,h*0.15,d/2-0.08,steel);
+      part(w*0.68,0.06,0.08,0,h*0.255,d/2+0.035,trim);
+    }
     else if (it.k === 'rug') holder.add(weave(it, reg));
     else {
       let f = MODEL[it.k];

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { finish, lightweight, daylight } from './surfaces.js';
 export { prepareSurfaces } from './surfaces.js';
+import { galleryOpening,cutPanels } from './gallery.js';
 import { buildCrown } from './architecture.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { STYLES, SITE_DEFAULT } from './styles.js';
@@ -170,6 +171,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   if (lk && furniture) setFurnitureLook(lk);
   const { w: W, d: D } = L.plot;
   const { B, rule } = L;
+  const atrium=site.extra==='atrium'?galleryOpening(L,U):null;
 
   const scene = new THREE.Scene();
   scene.background = context === 'front' ? new THREE.Color('#f4f6f7') : daylight() || skyTexture();
@@ -204,7 +206,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const decorRegs = [];                                            // per storey: what a change of interior look redraws
   const mSkirt = mat('#f1f2f0', { roughness: 0.55 });
   const mTrim = mat(st.trim, { roughness: 0.7 }), mAccent = mat(st.accent, { roughness: 0.75 });
-  const mGlass = new THREE.MeshStandardMaterial({ envMap: daylight() || null, color: '#4f6d7d', metalness: 0.25, roughness: 0.04, transparent: true, opacity: 0.42, envMapIntensity: 1.6 });
+  const mGlass = new THREE.MeshStandardMaterial({ envMap: daylight() || null, color:st.glass, metalness:0.46, roughness:0.085, transparent:true, depthWrite:false, opacity:0.49, envMapIntensity:2.1 });
   const mFrame = mat(st.frame, { roughness: 0.45, metalness: 0.3 });
   const mStone = texMat('stone', { roughness: 0.8 }, 4);
   const mLedge = texMat('ledge', { roughness: 0.85, bumpMap: makeTex('ledge'), bumpScale: 0.04 }, 6);
@@ -214,7 +216,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mRoofTile = texMat('roofTile', { roughness: 0.75 }, 3);
   const mConcrete = texMat('concrete', { roughness: 0.95 }, 10);
   const mBrick = texMat('brick', { roughness: 0.9 }, 4);
-  const premium=styleId==='dha'||styleId==='bahria';
+  const premium=['dha','bahria','courtyard'].includes(styleId);
   const champagne=mat('#c79d61',{metalness:0.72,roughness:0.29});
   const stripLight=new THREE.MeshBasicMaterial({color:'#ffda98'});
   // Soft contact shading and warm reflected cove light in storey coordinates.
@@ -229,6 +231,16 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       float cornice=exp(-abs(10.0-y)*2.1);
       diffuseColor.rgb *= 0.94-0.43*foot-0.29*cornice;
       diffuseColor.rgb += vec3(0.32,0.17,0.055)*exp(-abs(9.55-y)*3.1);
+    `);
+  };
+  const porcelain=texMat('marble-warm',{roughness:0.35,envMapIntensity:0.8},5);
+  porcelain.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec2 uvTile=vMapUv*vec2(1.25,2.5);
+      vec2 gap=abs(fract(uvTile+0.5)-0.5);
+      vec2 line=smoothstep(vec2(0.0),max(fwidth(uvTile),vec2(0.004)),gap);
+      diffuseColor.rgb*=0.64+0.36*min(line.x,line.y);
     `);
   };
   const mDoorOpen = new Set();
@@ -430,6 +442,19 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const outerMat = frontWall && site.cladding === 'brick' ? mBrick : frontWall && site.cladding === 'slats' ? mSlats : mExt;
       const piece = (s0, s1, y0, y1, collide) => {
         if (s1 - s0 < 0.01) return;
+        if(furniture && y1>y0) for(const room of L.rooms) {
+          const wet=room.type.endsWith('bath');
+          if(!wet && room.type!=='kitchen') continue;
+          const horiz=o==='h',start=horiz?room.z:room.x,end=start+(horiz?room.d:room.w);
+          if(!eq(c,start)&&!eq(c,end)) continue;
+          const l=horiz?room.x:room.z;
+          const left=Math.max(s0,l+0.18),right=Math.min(s1,l+(horiz?room.w:room.d)-0.18);
+          const low=Math.max(y0,wet?0.42:3),high=Math.min(y1,wet?9.85:4.82);
+          if(right-left<0.02 || high<=low) continue;
+          const face=c+(eq(c,start)?1:-1)*(outer?0.44:0.23);
+          if(horiz) box(walls,left,right,low,high,face-0.012,face+0.012,porcelain,false,false);
+          else box(walls,face-0.012,face+0.012,low,high,left,right,porcelain,false,false);
+        }
         if (o === 'h') {
           box(walls, s0, s1, y0, y1, c - t / 2, c + t / 2, outer ? outerMat : mInt, collide);
           if (outer) box(walls, s0, s1, y0, y1, inDir > 0 ? c + t / 2 : c - t / 2 - 0.04, inDir > 0 ? c + t / 2 + 0.04 : c - t / 2, mInt, false, false);
@@ -649,11 +674,18 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     order.forEach((r) => {
       if (upper && r.type === 'stairs') return;                    // the stairwell: open down to the stairs below
       const k = floorKind(r);
-      const fl = plane(r.x, r.x + r.w, r.z, r.z + r.d, r.parent ? 0.05 : 0.03, fm[k] ||= floorMat(k), walls);
-      if (!r.type.endsWith('bath') && r.type !== 'kitchen') { fl.userData.floorFor = r.type === 'bed' ? 'bed' : 'living'; floorMeshes.push({ mesh: fl, w: r.w, d: r.d }); }
+      for(const panel of cutPanels(r,[upper && atrium?.upper===r.id && atrium])) {
+      const fl = plane(panel.x, panel.x + panel.w, panel.z, panel.z + panel.d, r.parent ? 0.05 : 0.03, fm[k] ||= floorMat(k), walls);
+      if (!r.type.endsWith('bath') && r.type !== 'kitchen') { fl.userData.floorFor = r.type === 'bed' ? 'bed' : 'living'; floorMeshes.push({ mesh: fl, w: panel.w, d: panel.d }); }
+      }
     });
     // a ceiling under every slab (the roof's underside), so rooms look finished from inside
-    for (const r of L.rooms) if (!r.parent) { const cp = plane(r.x, r.x + r.w, r.z, r.z + r.d, H - 0.02, mCeil, walls); cp.rotation.x = Math.PI / 2;
+    for (const r of L.rooms) if (!r.parent) {
+      const cut=!upper && atrium?.lower===r.id;
+      for(const p of cutPanels(r,[cut && atrium])) {
+        plane(p.x,p.x+p.w,p.z,p.z+p.d,H-0.02,mCeil,walls).rotation.x=Math.PI/2;
+      }
+      if(cut) continue;
       // Downward-facing recessed perimeter. Invisible from above in a cutaway.
       if (furniture && ['lounge','drawing','dining','bed'].includes(r.type) && Math.min(r.w,r.d)>8) {
         const strip = (a,b,c,d,y,m) => {
@@ -665,11 +697,42 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         }
       }
       if (r.type !== 'stairs' && r.w > 5 && r.d > 5) {                           // recessed downlights: one in a small room, two in a long one
-        const spots = r.w > 15 || r.d > 15 ? (r.w >= r.d ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.3], [0.5, 0.7]]) : [[0.5, 0.5]];
-        for (const [fx, fz] of spots) { const dl = new THREE.Mesh(new THREE.CircleGeometry(0.34, 20), mDownlight); dl.rotation.x = Math.PI / 2; dl.position.set(r.x + r.w * fx, H - 0.05, r.z + r.d * fz); walls.add(dl); }
+        const spots = r.w>=9 && r.d>=9 ? [[0.23,0.22],[0.77,0.22],[0.23,0.78],[0.77,0.78]] : r.w > 15 || r.d > 15 ? (r.w >= r.d ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.3], [0.5, 0.7]]) : [[0.5, 0.5]];
+        for (const [fx, fz] of spots) { const dl = new THREE.Mesh(new THREE.CircleGeometry(0.23, 16), mDownlight); dl.rotation.x = Math.PI / 2; dl.position.set(r.x + r.w * fx, H - 0.05, r.z + r.d * fz); walls.add(dl); }
       } }
 
-    const pieces = L.furniture || furnish(L);
+    let pieces = L.furniture || furnish(L);
+    if(atrium) {
+      const {x,z,w,d}=atrium;
+      pieces=pieces.filter(i=>upper?i.room!==atrium.upper:i.room!==atrium.lower || !['fan','pendant'].includes(i.k));
+      if(upper) {
+        curColl.push({x0:x-0.08,x1:x+w+0.08,z0:z-0.08,z1:z+d+0.08,k:'gallery'});
+        for(const [lo,hi,m] of [[0,0.18,mFrame],[0.18,3.4,mGlass],[3.4,3.54,champagne]]) {
+          for(const a of [x,x+w]) box(walls,a-0.06,a+0.06,lo,hi,z,z+d,m,false);
+          for(const b of [z,z+d]) box(walls,x,x+w,lo,hi,b-0.06,b+0.06,m,false);
+        }
+        if(furniture) for(let i=0;i<3;i++) {
+          const ring=new THREE.Mesh(new THREE.TorusGeometry(Math.min(w,d)*(0.22+i*0.055),0.055,8,48),stripLight);
+          ring.rotation.x=Math.PI/2+0.13*i;
+          ring.position.set(x+w/2,1+i*1.55,z+d/2);
+          walls.add(ring);
+          box(walls,x+w/2-0.015,x+w/2+0.015,ring.position.y,H,z+d/2+ring.geometry.parameters.radius-0.015,z+d/2+ring.geometry.parameters.radius+0.015,champagne,false);
+        }
+      }
+    }
+    if(furniture && upper && site.extra==='play') {
+      const lounge=L.rooms.find(r=>r.type==='lounge' && !r.att);
+      if(lounge && Math.min(lounge.w,lounge.d)>=9) {
+        pieces=pieces.filter(i=>i.room!==lounge.id || i.k==='fan');
+        const x=lounge.x+lounge.w/2,z=lounge.z+lounge.d/2;
+        const rug=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,0.08,40),mat('#d7ae79'));
+        rug.position.set(x,0.086,z); walls.add(rug);
+        for(let i=0;i<8;i++) {
+          const a=x+Math.cos(i*2.4)*1.25,b=z+Math.sin(i*2.4)*1.25;
+          box(walls,a-0.22,a+0.22,0.13,0.58,b-0.22,b+0.22,mat(['#467f78','#d67547','#e9bb48','#7792b6'][i%4]),false);
+        }
+      }
+    }
     curColl.push(...furnitureColliders(pieces));
     if (furniture) {
       const furn = new THREE.Group(); walls.add(furn);
@@ -740,11 +803,9 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       if (hi > cur + 0.3) out.push([cur, hi]);
       return out.map(([a, b]) => [near(a, lo + ov) || a <= lo + ov + 0.01 ? lo : a, near(b, hi - ov) || b >= hi - ov - 0.01 ? hi : b]);
     };
-    if (hole) {
-      const hx0 = hole.x, hx1 = hole.x + hole.w, hz0 = hole.z, hz1 = hole.z + hole.d;
-      box(parent, x0, x1, y, y + SLAB, z0, hz0, m); box(parent, x0, x1, y, y + SLAB, hz1, z1, m);
-      box(parent, x0, hx0, y, y + SLAB, hz0, hz1, m); box(parent, hx1, x1, y, y + SLAB, hz0, hz1, m);
-    } else box(parent, x0, x1, y, y + SLAB, z0, z1, m);
+    for(const p of cutPanels({x:x0,z:z0,w:x1-x0,d:z1-z0},[hole,!top && atrium])) {
+      box(parent,p.x,p.x+p.w,y,y+SLAB,p.z,p.z+p.d,m);
+    }
     box(parent, x0 - 0.15, x1 + 0.15, y - 0.05, y + SLAB + 0.05, z0 - 0.15, z0, mTrim);     // slab edge band (front)
     if (top && site.roof === 'hip') {                                                            // a sloped tiled roof over the walls, with eaves, instead of the parapet
       hipRoof(parent, B.x - 1.6, B.x + B.w + 1.6, B.z - 1.6, B.z + B.d + 1.6, y + SLAB, Math.min(B.w, B.d) * 0.27 + 1.2);
@@ -1280,8 +1341,13 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   if (crowns.length) {
     const count = lightweight ? 110 : 260;
-    const geo = new THREE.OctahedronGeometry(1);
-    const leaves = new THREE.InstancedMesh(geo, mat('#ffffff',{roughness:0.94}), crowns.length*count);
+    // Folded leaf blades with a central rib. All crowns share one draw call.
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute([
+      0,-1,0, -0.68,-0.15,0, 0,0,0.42, 0.68,-0.15,0, 0,1,-0.2
+    ],3));
+    geo.setIndex([0,2,1,0,3,2,1,2,4,2,3,4]); geo.computeVertexNormals();
+    const leaves = new THREE.InstancedMesh(geo, mat('#ffffff',{roughness:0.77,side:THREE.DoubleSide}), crowns.length*count);
     const leaf = new THREE.Object3D(), dir = new THREE.Vector3(), color = new THREE.Color();
     let index=0;
     world.updateMatrixWorld(true);
@@ -1293,11 +1359,11 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         leaf.position.copy(dir).multiplyScalar(r*(1.01+0.24*rnd()));
         leaf.position.y *= squash;
         leaf.position.applyMatrix4(mesh.matrixWorld);
-        leaf.scale.set(r*0.15,r*0.24,r*0.09);
+        leaf.scale.set(r*0.23,r*0.27,r*0.17);
         leaf.rotation.set(rnd()*3,rnd()*3,rnd()*3);
         leaf.updateMatrix();
         leaves.setMatrixAt(index,leaf.matrix);
-        leaves.setColorAt(index++,color.copy(mesh.material.color).multiplyScalar(0.45+0.85*rnd()));
+        leaves.setColorAt(index++,color.copy(mesh.material.color).multiplyScalar(0.55+0.38*dir.y+0.58*rnd()));
       }
     }
     leaves.receiveShadow = true;

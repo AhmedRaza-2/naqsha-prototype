@@ -44,7 +44,11 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
   for (const r of order) {
     o += `<rect data-room="${r.id}" x="${X(r.x)}" y="${Y(r.z + r.d)}" width="${r.w * s}" height="${r.d * s}" fill="${FILL[r.type]}" stroke="${INK}" stroke-width="${r.parent ? 1.1 : 1.8}"/>`;
   }
-  if (furniture && L.furniture) o += furnitureSVG(L.furniture, frame);
+  if (furniture && L.furniture) o += furnitureSVG(L.furniture.filter(i=>i.room!==L.gallery?.upper && i.room!==L.play), frame);
+  if(L.gallery) {
+    const g=L.gallery;
+    o += `<rect x="${X(g.x)}" y="${Y(g.z+g.d)}" width="${g.w*s}" height="${g.d*s}" fill="white" stroke="#74582f" stroke-dasharray="4 2"/>`;
+  }
   for (const op of L.openings) {
     const half = (op.w / 2) * s;
     if (op.kind === 'window') {
@@ -80,7 +84,7 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
       const across = frame.turn ? r.d : r.w;                       // the room's width as the viewer sees it
       const small = r.parent || across * s < 62;
       const fs = r.parent ? 8 : small ? 10 : overlay ? 17 : 12;
-      const nm = r.parent ? (r.name === 'Guest Bath' ? 'Guest bath' : r.name === 'Common Bath' ? 'Common bath' : 'Bath')
+      const nm = r.id===L.gallery?.upper ? 'Open below' : r.id===L.play ? 'Play area' : r.parent ? (r.name === 'Guest Bath' ? 'Guest bath' : r.name === 'Common Bath' ? 'Common bath' : 'Bath')
         : r.name.replace('Bedroom', 'Bed').replace('Master Bed', 'Master Bed').replace('Drawing Room', 'Drawing').replace('Lounge & Dining', 'Lounge/Dining');
       let tx = cx, ty = cy;
       const nameDy = r.parent ? -3 : 0;

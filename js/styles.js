@@ -14,6 +14,12 @@ export const STYLES = {
     wall: '#e7dfd0', interior: '#faf5eb', trim: '#343b3d', accent: '#895839', roof: '#d4cbbc', tile: '#615c57',
     glass: '#8caeb8', frame: '#20282e', floorLiving: 'marble', floorBed: 'oak', deco: 'wood', pillar: 'box',
   },
+  courtyard: {
+    id:'courtyard', family:'modern', name:'Lahore Screen House', look:'indus', screen:'lattice', gateFinish:'timber',
+    blurb:'A charcoal canopy, bronze privacy lattice and a stepped timber roof screen.',
+    wall:'#e7e0d3', interior:'#fff9ef',trim:'#343332',accent:'#a27547',roof:'#c5bfb5',tile:'#554737',
+    glass:'#99b4bc',frame:'#26292b',floorLiving:'marble-warm',floorBed:'oak',deco:'wood',pillar:'box',
+  },
   bahria: {
     id: 'bahria', family: 'classic', name: 'Bahria Villa', look: 'atelier', screen: 'rail', gateFinish: 'iron',
     blurb: 'Twin gables, carved ivory cornices, iron rails and an arched veranda.',

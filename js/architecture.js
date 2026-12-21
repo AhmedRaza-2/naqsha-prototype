@@ -43,6 +43,17 @@ export function buildCrown({ box, roofG, B, y, styleId, hip, mTrim, mExt, mBrick
   }
   const bays = Math.max(2, Math.round(B.w/8));
   switch (styleId) {
+    case 'courtyard': {
+      block(x-0.5,end+0.5,-0.65,0.15,-3.3,0,mTrim);
+      block(x,end,-0.76,-0.66,-3.14,0,mSlats);
+      if(!hip) {
+        const a=x+B.w*0.18,b=end-B.w*0.13;
+        block(a,b,0.15,4.6,-0.7,0,mFrame);
+        for(let i=a;i<b;i+=0.54) block(i,i+0.16,0.15,4.6,-1.13,-0.71,mAccent);
+        block(a-0.3,b+0.3,4.6,4.9,-1.48,0,mTrim);
+      }
+      break;
+    }
     case 'gulf':
       arcade(true,bays,-0.16,-2.45,mTrim);
       if (!hip) {

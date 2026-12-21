@@ -101,3 +101,24 @@ test('compact paired floors line up the stair and plumbing without covering the 
   assert.deepEqual(L.review.missed,[]);
   assert.equal(L.review.hasWindows,true);
 });
+
+import {applyExtra,cutPanels} from '../js/gallery.js';
+import {planSVG} from '../js/svg.js';
+test('compact one plus three keeps circulation around the gallery and deducts its area once',()=>{
+  const plan=proportionBaths(frontStairPlan({plot:{w:25,d:45},beds:1,baths:1,storeys:2}));
+  const ground=planToLayout({plan,checks:treeCheck(plan)},0);
+  const upper=planToLayout(stackedUpper(ground),0);
+  assert.deepEqual([ground.beds,upper.beds],[1,3]);
+  assert.ok(ground.furniture.some(i=>i.k==='fridge'));
+  const total=upper.covered;
+  const g=applyExtra(ground,upper,'atrium');
+  const lounge=upper.rooms.find(r=>r.id===g.upper);
+  const panels=cutPanels(lounge,[g]);
+  assert.ok(Math.abs(panels.reduce((n,r)=>n+r.w*r.d,0)+g.w*g.d-lounge.w*lounge.d)<1e-6);
+  applyExtra(ground,upper,'atrium');
+  assert.equal(upper.covered,total-g.w*g.d);
+  assert.match(planSVG(upper),/Open below/);
+  applyExtra(ground,upper,'play');
+  assert.equal(upper.covered,total);
+  assert.match(planSVG(upper),/Play area/);
+});

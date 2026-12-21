@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 export const FACADES = { portal: 'Deep portal', brick: 'Brick tower', frame: 'Entrance frame', tower: 'Feature wall', bands: 'Floating slabs', gen: 'A new variation', plain: 'Plain' };
-const AUTO = { dha: 'bands', bahria: 'plain', gulf: 'portal', lahore: 'brick', paris: 'plain', modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
+const AUTO = { courtyard:'portal', dha: 'bands', bahria: 'plain', gulf: 'portal', lahore: 'brick', paris: 'plain', modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
 const PRESET = {
   portal: { entry: 'frame', wall: false, slabs: 'roof', fins: false, cladUp: false, win: 'L', fill: 'stone', frameW: 3.2, proj: 1.8, rise: 2 },
   brick: { entry: 'canopy', wall: true, wallMat: 'brick', slit: true, slabs: 'band', fins: false, cladUp: false, win: 'none', wallW: 0.28, proj: 1.6, rise: 1.9 },
