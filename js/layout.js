@@ -108,11 +108,11 @@ export function finalize(L) {
   for (const r of [...mains].sort((a, b) => (b.type === 'stairs') - (a.type === 'stairs'))) {   // the stairs first: their one door is then known to the rooms after
     if (r.type === 'lounge' || r.annex) continue;
     const prefs = r.type === 'bed'
-      ? (r.band === 'front' ? ['drawing', 'lobby', 'lounge', 'passage'] : ['lounge', 'dining', 'lobby', 'passage', 'drawing'])
+      ? ['passage','lobby','lounge','dining','drawing']
       : (PREF[r.type] || ['lounge', 'passage', 'lobby', 'dining']);
     if (r.type === 'stairs' && (dOut.guests || []).some((g) => g.room === r.id)) continue;      // separate stairs: their one door is from outside
     if (r.type === 'stairs') {                                      // the flight needs its doors at the two ends: ground floor at the low end, first floor at the high end
-      const alongX = r.w > r.d, lo = alongX ? r.x : r.z, hi = lo + (alongX ? r.w : r.d), turn = turningStair(r), up = L.upper || turn, order = L.upper ? ['lounge', 'terrace', 'passage', 'dining', 'lobby'] : ['lobby', 'lounge', 'passage', 'dining', 'drawing'];   // a hall, never a store, kitchen or bedroom
+      const alongX = r.w > r.d, lo = alongX ? r.x : r.z, hi = lo + (alongX ? r.w : r.d), turn = turningStair(r), up = L.upper || turn, order = L.upper ? ['lounge', 'passage', 'dining', 'lobby', 'terrace'] : ['lobby', 'lounge', 'passage', 'dining', 'drawing'];   // a hall, never a store, kitchen or bedroom
       const w = 3; let best = null;
       const wayOut = L.upper ? (L.open || []).filter((p) => p.type === 'terrace').map((p) => ({ id: 'terrace', type: 'terrace', x: p.x, z: p.z, w: p.w, d: p.d, att: null })) : [];      // the stairs open into the lounge or onto the terrace, not into a bedroom
       // a turning stair has both its doors at the same end of the room (the foot strip), on the ground floor and on the first floor: the first pass keeps to that end
@@ -130,7 +130,7 @@ export function finalize(L) {
           if (strict && dist > 1.3) continue;
           if (order.indexOf(q.type) < 0 && q.id !== 'terrace') continue;           // the flight opens onto a hall only (see 'stairs open onto a hall' in bands.js)
           const rank = order.indexOf(q.type) < 0 ? 9 : order.indexOf(q.type);
-          const key = (L.upper && rank > 1 ? 1000 : 0) + dist * 10 + rank;                // on a first floor the stairs open onto the lounge or the terrace before any other room
+          const key = (L.upper && q.id === 'terrace' ? 1000 : 0) + dist * 10 + rank;                // on a first floor the stairs open onto the lounge or the terrace before any other room
           if (!best || key < best.key) best = { q, s: { ...s0, lo: a2, hi: b2 }, at, key, w: Math.min(w, Math.max(2.2, b2 - a2 - 0.2)) };
         }
         if (best) break;
@@ -145,7 +145,7 @@ export function finalize(L) {
         continue;
       }
     }
-    let pick = null, narrow = null, any = null;
+    let pick = null, narrow = null;
     for (const t of L.upper ? [...prefs, 'stairs'] : prefs) {
       for (const q of mains.filter((m) => m.type === t)) {
         const s0 = shared(r, q);
@@ -155,13 +155,13 @@ export function finalize(L) {
         const s = { ...s0, lo: a2, hi: b2 };
         if (s.hi - s.lo >= 3.2) { pick = { q, s }; break; }
         if (!narrow && s.hi - s.lo >= 2.4) narrow = { q, s };          // room for a narrower door beside the washroom
-        if (!any && s0.hi - s0.lo >= 3.2) any = { q, s: s0 };          // last resort: the whole shared wall
+
       }
       if (pick) break;
     }
     if (!pick && !narrow) {                                         // any other neighbour with a clear stretch of wall
       for (const q of mains) {
-        if (q === r || (r.type === 'bed' && q.type === 'kitchen') || (q.type === 'stairs' && !L.upper)) continue;
+        if (q === r || q.type === 'bed' || (r.type === 'bed' && q.type === 'kitchen') || (q.type === 'stairs' && !L.upper)) continue;
         if (r.type === 'stairs' && !['lounge', 'passage', 'lobby', 'dining', 'drawing'].includes(q.type)) continue;   // no stair door into a store, kitchen or bedroom
         if (q.type === 'kitchen' && r.type !== 'dining' && r.type !== 'lounge') continue;     // the kitchen is not a passage to other rooms   // the flight has the one door at its foot, no other room opens onto it
         const s0 = shared(r, q);
@@ -170,16 +170,58 @@ export function finalize(L) {
         if (b2 - a2 >= 2.4) { narrow = { q, s: { ...s0, lo: a2, hi: b2 } }; break; }
       }
     }
-    pick ||= narrow || any;
+    pick ||= narrow;
     if (pick && pick.q.type === 'stairs' && (!L.upper || openings.some((o) => o.kind !== 'window' && (o.room === pick.q.id || o.to === pick.q.id)))) pick = null;   // a second door onto the stairs
     if (!pick) continue;
     const { q, s } = pick;
     const len = s.hi - s.lo;
+    // A full-height connection only on a clear shared span, away from attached baths.
+    if (links.some(([a,b])=>a===q.id && b===r.id)) continue;
+    const openKitchen = L.plan?.openKitchen && r.type==='kitchen' && ['lounge','dining'].includes(q.type);
+    if (!L.upper && len >= 5 && (openKitchen || (L.plan?.openLiving && r.type === 'dining' && q.type === 'lounge'))) {
+      openings.push({ o: s.o, c: s.c, at: (s.lo + s.hi) / 2, span: [s.lo, s.hi], w: len,
+        kind: 'opening', join: true, sill: 0, top: 10, room: r.id, to: q.id });
+      links.push([r.id, q.id]);
+      if (openKitchen) L.openKitchen = true; else L.openLiving = true;
+      continue;
+    }
     const open = (r.type === 'lobby' && q.type === 'lounge') || (r.type === 'dining' && q.type === 'lounge');
     const w = open ? Math.min(6, len - 1.5) : Math.max(2.2, Math.min(3, len - 0.2));
     const pl = open ? { at: (s.lo + s.hi) / 2 } : place(`${r.id}|${q.id}`, s.lo, s.hi, w);
     openings.push({ o: s.o, c: s.c, at: pl.at, span: [s.lo, s.hi], key: pl.key, w, kind: open ? 'opening' : 'door', sill: 0, top: open ? 8 : 7, room: r.id, to: q.id });
     links.push([r.id, q.id]);
+  }
+  // Repair isolated room groups with a door to a reachable public space.
+  // Never route traffic through a bedroom or cut into an attached washroom.
+  const publicRooms = ['passage','lobby','lounge','dining','drawing'];
+  const reachable = new Set(L.upper ? mains.filter(r=>r.type==='stairs').map(r=>r.id) : ['outside']);
+  for (let pass=0;pass<mains.length;pass++) {
+    for (const id of reachable) {
+      if (id!=='outside' && !publicRooms.includes(byId(id)?.type) && !(L.upper && id==='stairs')) continue;
+      for(const [a,b] of links) {
+        if(a===id) reachable.add(b);
+        if(b===id) reachable.add(a);
+      }
+    }
+    let best;
+    for(const r of mains) {
+      if (reachable.has(r.id) || r.annex || r.type==='stairs') continue;
+      for(const q of mains) {
+        if(!reachable.has(q.id) || !publicRooms.includes(q.type)) continue;
+        const s=shared(r,q);
+        if(!s) continue;
+        const [a,b]=doorSpan(r,s.o,s.c,s.lo,s.hi);
+        const [lo,hi]=doorSpan(q,s.o,s.c,a,b);
+        if(hi-lo<3.6 || openings.some(o=>o.o===s.o && Math.abs(o.c-s.c)<0.02 && o.at+o.w/2>lo && o.at-o.w/2<hi)) continue;
+        const cost=publicRooms.indexOf(q.type)+(publicRooms.includes(r.type)?0:6);
+        if(!best || cost<best.cost) best={r,q,s,lo,hi,cost};
+      }
+    }
+    if(!best) break;
+    const {r,q,s,lo,hi}=best;
+    const pl=place(r.id+'|'+q.id,lo,hi,3);
+    openings.push({o:s.o,c:s.c,at:pl.at,key:pl.key,span:[lo,hi],w:3,kind:'door',sill:0,top:7,room:r.id,to:q.id});
+    links.push([r.id,q.id]);
   }
   // bath doors
   for (const b of rooms.filter((r) => r.parent)) {

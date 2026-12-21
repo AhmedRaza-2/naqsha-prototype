@@ -43,15 +43,17 @@ export default function HouseScene({ progress, still = false, onReady, onFail })
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: !small, alpha: true, powerPreference: 'high-performance' });
     } catch (err) {
       onFail?.();                                              // no WebGL: the poster and headline still work
       return undefined;
     }
-    const maxPixels = small ? 1.5e6 : 2.3e6;                  // pixel budget: integrated GPUs choke on 4K plus shadows and anti-aliasing
-    const dpr = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.75);
+    const maxPixels = small ? 8.5e5 : 2e6;                  // pixel budget: integrated GPUs choke on 4K plus shadows and anti-aliasing
+    const dpr = Math.min(window.devicePixelRatio || 1, small ? 1.25 : 1.5);
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     
     el.appendChild(renderer.domElement);
     Object.assign(renderer.domElement.style, { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' });
@@ -238,9 +240,11 @@ export default function HouseScene({ progress, still = false, onReady, onFail })
       lookCurve.getPointAt(s, tmp);
       camera.lookAt(tmp.x, tmp.y + lift * (1 - smooth(0, 0.4, p)), tmp.z);
       const door = smooth(0.46, 0.66, p);
+      const g = smooth(0.2, 0.42, p);
+      // Only the gate and entrance move. Camera motion alone reuses the sun shadow.
+      if (leafL.rotation.y !== door * 1.62 || gateL.rotation.y !== g * 1.55) renderer.shadowMap.needsUpdate = true;
       leafL.rotation.y = door * 1.62;
       leafR.rotation.y = -door * 1.62;
-      const g = smooth(0.2, 0.42, p);
       gateL.rotation.y = g * 1.55;
       gateR.rotation.y = -g * 1.55;
       hallLight.intensity = door * 55;

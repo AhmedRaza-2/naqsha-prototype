@@ -1,15 +1,13 @@
 import { PRESETS, MARLA, ruleFor } from './layout.js';
 import { planSVG } from './svg.js';
-import { STYLES, STYLE_IDS } from './styles.js';
-import { renderFront, SITE_DEFAULT } from './scene.js';
-import { createViewer } from './viewer.js';
+import { STYLES, STYLE_IDS, SITE_DEFAULT } from './styles.js';
 import { parseRequest } from './nlp.js';
 import { understand, loadReader } from './nlu.js';
 import { parseShort, QUESTIONS } from './guide.js';
 import { setPorch, setBalcony, hasPorch, balconyRoom } from './plantweak.js';
 import { readInspiration } from './inspire.js';
 import { LOOKS, LOOK_IDS, lookFor } from './interior.js';
-import { timeName } from './ambience.js';
+
 import { createMusic } from './music.js';
 import { modelLayouts, upperLayouts, planToLayout, knowsStoreys, boxAndStairs, terraceArea, FAMILY } from './modelplans.js';
 import { check, score, serialize } from './bands.js';
@@ -21,6 +19,17 @@ import { UNITS, getUnit, setUnit, fromFt, toFt, num, fmtLen, fmtArea, localize }
 import { mountFloorForm, refreshForms, readFloor, onFormChange } from './floorform.js';
 import { hasPlanReader, loadPlanReader, readPlan, CLASSES, COLORS } from './planreader.js';
 import { canListen, hasLiveSpeech, startLive, loadSpeechModel, startListening, transcribe, readAnswer } from './voice.js';
+
+// The form and layout editor work without downloading the WebGL engine.
+let engine;
+function load3D() {
+  return engine ??= Promise.all([import('./scene.js'), import('./viewer.js'), import('./ambience.js')])
+    .then(async ([scene, viewer, ambience]) => {
+      await Promise.race([scene.prepareSurfaces(), new Promise(resolve => setTimeout(resolve, 2500))]);
+      return { renderFront: scene.renderFront, createViewer: viewer.createViewer, timeName: ambience.timeName };
+    })
+    .catch(error => { engine = null; throw error; });
+}
 
 const $ = (id) => document.getElementById(id);
 const S = { seen: new Set(), seenUp: new Set(), plot: null, beds: 3, layouts: [], sel: null, upperLayouts: [], up: null, style: null, viewer: null };
@@ -42,6 +51,9 @@ document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => show(+b
 function readPlot() {
   const w = +$('pw').value, d = +$('pd').value;
   const marla = (w * d) / MARLA;
+  $('plotScale').value=marla;
+  $('plotSize').textContent=Number(marla.toFixed(2))+' marla';
+  $('plotScale').setAttribute('aria-valuetext',$('plotSize').textContent);
   const r = ruleFor(w, d);
   const U = getUnit();
   if (document.activeElement !== $('pwu')) $('pwu').value = num(w);                          // the visible fields are in the visitor's unit; the plan is always in feet
@@ -49,7 +61,11 @@ function readPlot() {
   $('psbf').placeholder = `standard ${num(r.front)}`; $('psbb').placeholder = `standard ${num(r.rear)}`; $('psbs').placeholder = `standard ${num(r.side)}`;
   $('plotinfo').textContent = `${fmtLen(w)} x ${fmtLen(d)} = ${fmtArea(w * d)} = ${marla.toFixed(1)} marla. Buildable area about ${num(w - 2 * r.side)} x ${fmtLen(d - r.front - r.rear)} after setbacks.`
     + (U === 'ft' ? '' : ` (${w} x ${d} ft)`);
-  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', +c.dataset.w === w && +c.dataset.d === d));
+  document.querySelectorAll('#presets .chip').forEach(c => {
+    const on = +c.dataset.w === w && +c.dataset.d === d;
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-pressed', String(on));
+  });
   // every choice stays open; each is labelled by how well it suits this plot
   const cap = maxBedsFor(w, d), lo = minBedsFor(w, d), rec = recBedsFor(w, d);
   if (!userBeds && cap > 0) $('pb').value = String(floors() === 2 ? Math.min(rec, 2) : rec);
@@ -65,9 +81,53 @@ function readPlot() {
   refreshForms();
   return { w, d };
 }
+for (const st of Object.values(STYLES)) $('startStyle').add(new Option(st.name, st.id));
+function chooseStyle(id) {
+  S.wantStyle = STYLES[id] ? id : null;
+  $('startStyle').value = S.wantStyle || '';
+  $('styleHint').textContent = STYLES[id]?.blurb || 'Compare all designs after picking a layout.';
+}
+$('startStyle').onchange = () => chooseStyle($('startStyle').value);
+let plotRatio;
+$('plotScale').oninput = () => {
+  plotRatio ||= +$('pw').value/+$('pd').value || 0.56;
+  const area=+$('plotScale').value*MARLA;
+  const w=Math.min(120,area/30,Math.max(18,area/200,Math.round(Math.sqrt(area*plotRatio)*2)/2));
+  $('pw').value=w;
+  $('pd').value=Math.round(area/w*2)/2;
+  readPlot();
+};
+$('plotScale').onchange=()=>{plotRatio=null;};
+$('swapFront').onclick=()=>{
+  const width=$('pw').value;
+  $('pw').value=$('pd').value;
+  $('pd').value=width;
+  readPlot();
+  const reason=validateRequest();
+  $('formerr').hidden=!reason;
+  $('formerr').textContent=reason;
+};
+for(const button of document.querySelectorAll('[data-concept]')) {
+  const id=button.dataset.concept;
+  button.onclick=()=>{
+    $('conceptPhoto').src='./assets/concepts/'+id+'.webp';
+    $('conceptName').textContent=STYLES[id].name;
+    $('concept').showModal();
+    $('useConcept').onclick=()=>{
+      $('concept').close();
+      chooseStyle(id);
+      if(!$('s3').hidden) {
+        const card=$('styles').children[STYLE_IDS.indexOf(id)];
+        card.click();
+        card.scrollIntoView({block:'center'});
+      }
+    };
+  };
+}
+$('closeConcept').onclick=()=>$('concept').close();
 PRESETS.forEach((p) => {
   const b = document.createElement('button');
-  b.className = 'chip'; b.textContent = `${p.label} (${p.w}x${p.d})`; b.dataset.w = p.w; b.dataset.d = p.d;
+  b.className = 'chip'; b.innerHTML = `<strong>${p.label}</strong><span>${p.w} × ${p.d} ft</span>`; b.dataset.w = p.w; b.dataset.d = p.d;
   b.onclick = () => { $('pw').value = p.w; $('pd').value = p.d; readPlot(); };
   $('presets').appendChild(b);
 });
@@ -75,7 +135,7 @@ PRESETS.forEach((p) => {
 function applyUnit() {
   const U = UNITS[getUnit()];
   $('punit').value = getUnit();
-  $('lpw').textContent = `Width (${U.len})`; $('lpd').textContent = `Depth (${U.len})`;
+  $('lpw').textContent = `Front width (${U.len})`; $('lpd').textContent = `Plot depth (${U.len})`;
   document.querySelectorAll('.u').forEach((el) => { el.textContent = U.len; });
   for (const id of ['psbf', 'psbb', 'psbs']) { const el = $(id); el.step = getUnit() === 'ft' ? '0.5' : '0.1'; el.max = String(Math.round(fromFt(+el.dataset.maxft || 40) * 10) / 10); }
 }
@@ -113,7 +173,7 @@ function renderSummary() {
   const w = +$('pw').value, d = +$('pd').value, el = $('sumline');
   if (!el || !(w > 0 && d > 0)) return;
   const two = floors() === 2, cars = Math.max(1, +$('pcars').value || 1), g = readFloor('ground');
-  const beds = two ? `${+$('pb').value} bed down, ${+$('pup').value} up` : `${+$('pb').value} bed`;
+  const beds = two ? `${+$('pb').value + +$('pup').value} beds (${+$('pb').value} down, ${+$('pup').value} up)` : `${+$('pb').value} bed`;
   const bits = [`${((w * d) / MARLA).toFixed(1)} marla`, `${fmtLen(w)} &times; ${fmtLen(d)}`, two ? 'two floors' : 'one floor', beds, `${cars} car${cars > 1 ? 's' : ''}`];
   el.innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
   renderPlotPreview();
@@ -139,6 +199,13 @@ function applyParsed(r) {
   if (r.beds) { $('pb').value = String(Math.min(6, Math.max(1, r.beds))); userBeds = true; }
   if (r.baths) { syncBaths(r.baths); $('prefs').open = true; }
   if (r.bathsAttachedOnly) { syncBaths(+$('pb').value); $('prefs').open = true; }
+  if (r.openLiving) {
+    $('pflow').checked = true;
+    document.querySelectorAll('input[name=omit]').forEach(c => {
+      if (['dining', 'lounge'].includes(c.value)) c.checked = false;
+    });
+  }
+  if (r.openKitchen) $('popenk').value = 'yes';
   if (r.focus) { $('pfocus').value = r.focus; $('prefs').open = true; }
   if (r.porch) { $('pporch').value = r.porch; $('prefs').open = true; }
   if (r.cars) { $('pcars').value = String(r.cars); $('prefs').open = true; }
@@ -153,7 +220,8 @@ function applyParsed(r) {
   if (r.upDrawing) { $('pupdraw').value = 'yes'; $('prefs').open = true; }
   if (r.upOver) $('pupover').value = 'yes';
   if (r.terrace && $('floorsrow').style.display !== 'none' && floors() === 2) $('pterr').value = r.terrace;
-  if ('understood' in r) S.wantStyle = r.style || null; else if (r.style) S.wantStyle = r.style;      // a whole reading resets it; the model's additions only add
+  if (r.style) chooseStyle(r.style);
+  if (r.openLiving || r.openKitchen) refreshForms();
   if (r.colors && r.colors.wall) S.colors.wall = r.colors.wall;
 }
 let lastRead = { text: '', r: null };                              // the latest reading of the sentence (patterns, then the model's additions)
@@ -164,6 +232,8 @@ const showRead = (r) => {
   NL_CHIPS.innerHTML = chips + notes;
 };
 let readTimer = 0;
+// [FLOW 1] Typed (or spoken) text lands here. Fast regex patterns read it first and fill the form;
+// 250 ms later the neural request reader adds whatever the patterns missed.
 $('nl').addEventListener('input', () => {
   const text = $('nl').value, r = parseRequest(text);
   lastRead = { text, r };
@@ -236,7 +306,7 @@ const openConflict = () => null;                                    // nothing b
 ['pfloors', 'pcars', 'pporch', 'pb'].forEach((id) => $(id).addEventListener('change', renderAdvice));
 
 // ---------- a plan photo: a CNN (js/planreader.js) reads the rooms and fills the form ----------
-hasPlanReader().then((yes) => { if (yes) $('planbtn').hidden = false; });
+if (document.documentElement.dataset.planReader !== 'off') hasPlanReader().then((yes) => { if (yes) $('planbtn').hidden = false; });
 $('planfile').addEventListener('change', async (e) => {
   const f = e.target.files && e.target.files[0]; e.target.value = '';
   if (!f) return;
@@ -369,6 +439,7 @@ async function listenOnce() {
     return '';
   } finally { if (shadow) { try { shadow.stop(); } catch { /* already stopped */ } } voiceBusy = false; micState(false); mic.onclick = onMic; }
 }
+// [FLOW 2] Mic button: speech -> text, then the text is treated exactly like typed text.
 async function onMic() {
   if (voiceBusy) return;
   voiceMode = 'request';
@@ -486,17 +557,18 @@ const setShown = (el, on) => { el.style.display = on ? '' : 'none'; };
 // It is only taken away if the model that arrives turns out not to know two-storey houses.
 function syncFloors() {
   const two = floors() === 2;
+  $('roomhelp').textContent = two ? 'Set room counts separately for each floor. Switch tabs to edit upstairs.' : 'Use + and − for room counts. Select the extras you want to include.';
   setShown($('pupl'), two); setShown($('pupbl'), two); setShown($('pterrl'), two);
   document.querySelectorAll('#fseg [data-f], #fseg2 [data-f]').forEach((b) => { const on = +b.dataset.f === (two ? 2 : 1); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   $('pbl').childNodes[0].nodeValue = two ? 'Bedrooms downstairs\n            ' : 'Bedrooms\n            ';
   const ub = +$('pup').value, sel = $('pupbaths'), keep = +sel.value;
   sel.innerHTML = '';
-  [[ub, 'attached only'], [ub + 1, 'attached + a common one']].forEach(([n, label]) => {
+  [[ub, 'attached only']].forEach(([n, label]) => {
     const o = document.createElement('option');
     o.value = n; o.textContent = `${n}: ${label}${n === ub + 1 ? ' (recommended)' : ''}`;
     sel.appendChild(o);
   });
-  sel.value = [ub, ub + 1].includes(keep) ? keep : ub + 1;
+  sel.value = ub;
   readPlot();
 }
 $('pfloors').addEventListener('change', syncFloors);
@@ -508,9 +580,11 @@ function syncBaths(want) {
   const beds = +$('pb').value;
   const sel = $('pbaths');
   if (want != null) bathsTouched = true;
-  const keep = want ?? (bathsTouched ? +sel.value : beds + 1);
+  const guest=want==null ? $('pgbath').value==='yes' : want>beds;
+  $('pgbath').value=guest?'yes':'no';
+  const keep=beds+Number(guest);
   const plot = { w: +$('pw').value, d: +$('pd').value };
-  const opts = [[beds, 'attached only'], [beds + 1, 'attached + guest'], [beds + 2, 'attached + guest + common']];
+  const opts = [[beds, 'attached only'], [beds + 1, 'attached + guest']];
   const fits = beds + extraBathsFor(plot.w, plot.d);
   sel.innerHTML = '';
   opts.forEach(([n, label]) => {
@@ -521,7 +595,8 @@ function syncBaths(want) {
   sel.value = opts.some(([n]) => n === keep) ? keep : beds + 1;
 }
 $('pb').addEventListener('change', () => { userBeds = true; readPlot(); });
-$('pbaths').addEventListener('change', () => { bathsTouched = true; });
+$('pbaths').addEventListener('change', () => { bathsTouched = true; $('pgbath').value=+$('pbaths').value>+$('pb').value?'yes':'no'; });
+$('pgbath').addEventListener('change',()=>syncBaths());
 syncBaths();
 
 /** Returns an error message, or '' when the request is fine. Also nudges the bedroom count to what the plot can hold. */
@@ -543,7 +618,7 @@ function validateRequest() {
 let waitingBtn = null;                                           // the button that is waiting for the model, if any
 onModelState((st) => {
   $('modelstat').textContent = st.phase === 'loading' ? `Naqsha model: downloading ${st.pct}% (first visit only)`
-    : st.phase === 'ready' ? 'Naqsha model ready'
+    : st.phase === 'ready' ? ''
     : st.phase === 'error' ? 'The Naqsha model could not load. Check the connection; Generate tries again.' : '';
   if (waitingBtn && st.phase === 'loading') waitingBtn.textContent = `Downloading the Naqsha model ${st.pct}%`;
 });
@@ -551,8 +626,11 @@ let knowsStoreysNow = false;
 preloadModel().then(() => knowsStoreys()).then((ok) => { knowsStoreysNow = ok; setShown($('floorsrow'), ok); setShown($('quickfloors'), ok); if (!ok) $('pfloors').value = '1'; syncFloors(); renderAdvice(); })
   .catch((err) => console.warn('Naqsha model could not load.', err));
 
+// [FLOW 6] Generate button. Takes the form values (S.plot, S.prefs) and asks the model for layouts.
+// If nothing passes, it relaxes one preference at a time and tells the user which one.
 /** Draft layouts with the model for S.plot / S.prefs. regen = different layouts from the ones already shown. */
 async function generate(regen, btnId) {
+  load3D().catch(() => {}); // warm up while drafting, retry when the gallery opens
   const btn = $(btnId || (regen ? 'regen' : 'gen')), label = btn.textContent;
   btn.disabled = true;
   waitingBtn = btn;
@@ -568,6 +646,7 @@ async function generate(regen, btnId) {
       shownPct = Math.max(shownPct, Math.min(99, +m[1]));
       btn.textContent = String(msg).replace(m[0], `(${shownPct}%)`);
     };
+    // The app drafts with 18 plans at temperature 0.85 (24 and 0.95 on Regenerate).
     const draft = (prefs) => modelLayouts(S.plot, prefs, status,
       { exclude: regen ? S.seen : new Set(), temperature: regen ? 0.95 : 0.85, n: regen ? 24 : 18 });
     layouts = await draft(S.prefs);
@@ -600,7 +679,7 @@ async function generate(regen, btnId) {
       `The open space you asked for leaves no room for ${beds} bedroom${beds > 1 ? 's' : ''} on this plot, so these layouts use the standard open space instead.`]);
     // the visitor's own open space may push the built area over the usual coverage limit, or put a wall on the boundary (no window there): that is their choice, so it does not count against a layout
     const ownOpen = !!(S.prefs.setbacks && Object.keys(S.prefs.setbacks).length);
-    const passes = (L) => L.checks.every((c) => c.level === 'ok' || (ownOpen && /coverage|natural light|ventilation/i.test(c.title)));
+    const passes = (L) => L.checks.every((c) => L.review.checks.includes(c) || c.level === 'ok' || (ownOpen && /coverage|natural light|ventilation/i.test(c.title)));
     const perfect = (ls) => ls.some(passes);
     for (const [prefs, note] of relax) {
       // a two-storey ground floor must pass every rule (the first floor is drafted over it): a near miss is not kept
@@ -615,13 +694,12 @@ async function generate(regen, btnId) {
       const withPorches = layouts.map((L, idx) => {
         const withPorch = setPorch(L.plan, 'yes');
         if (!withPorch) return L;
-        return { ...L, plan: withPorch, rects: withPorch.rects || L.rects, text: undefined };
+        return Object.assign(relayout(withPorch,idx),{tag:L.tag,family:L.family});
       }).filter((L) => L);
       if (withPorches.length) layouts = withPorches;
     }
     // a two-storey house: a first floor is drafted over each ground floor now, so the options are whole houses, side by side
-    // (kept as it was before: the ground floors first, and the first floor is drafted over the one you choose)
-    // if (layouts.length && S.prefs.storeys === 2) layouts = await withUppers(layouts, btn);
+    if (layouts.length && S.prefs.storeys === 2) layouts = await withUppers(layouts, btn);
   } catch (err) {
     console.warn('Naqsha model could not load.', err);
     failure = 'The Naqsha model could not load on this connection. Check the connection and try again.';
@@ -662,16 +740,25 @@ function readPrefs() {
   const sbv = (id) => { const v = $(id).value.trim(); return v === '' ? undefined : Math.max(0, toFt(+v)); };
   const setbacks = Object.fromEntries(Object.entries({ front: sbv('psbf'), rear: sbv('psbb'), side: sbv('psbs') }).filter(([, v]) => Number.isFinite(v)));
   const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(['store', 'study']))];
-  return { beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
+  return { priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
     setbacks: Object.keys(setbacks).length ? setbacks : null, entrance: $('pentr').value, stairs: $('pstairs').value,
     lawn: $('plawn').value, omit, guestBath: $('pgbath').value,
     storeys: floors(), upBeds: +$('pup').value, upBaths: +$('pupbaths').value, terrace: $('pterr').value, upDrawing: $('pupdraw').value === 'yes', upOver: $('pupover').value === 'yes' };
 }
-const GROUND = ['beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
+const GROUND = ['priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
 const FIRST = ['upBeds', 'upBaths', 'terrace', 'upDrawing', 'upOver'];
 const same = (a, b, keys) => keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
 $('gen').onclick = async () => {
+  for (const id of ['pwu','pdu']) {
+    const input = $(id);
+    if (!(input.valueAsNumber > 0)) {
+      $('formerr').textContent = id === 'pwu' ? 'Enter the width along the road.' : 'Enter the depth from the road to the back.';
+      $('formerr').hidden = false;
+      input.focus();
+      return;
+    }
+  }
   S.plot = readPlot();
   const problem = validateRequest();
   $('formerr').hidden = !problem;
@@ -679,9 +766,10 @@ $('gen').onclick = async () => {
   if (problem) return;
   const clash = openConflict();
   if (clash) { $('formerr').hidden = false; $('formerr').textContent = localize('One thing first: ' + clash.text + ' Pick an answer in "Your house" above.'); $('advice').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+  S.porchBase = {};
   S.prefs = readPrefs();
   S.beds = S.prefs.beds;
-  S.site.cars = Math.max(1, S.prefs.cars); S.site.carsAsked = S.prefs.cars; S.site.openKitchen = $('popenk').value === 'yes';                       // how many cars the 3D scene parks
+  S.site.cars = Math.max(1, S.prefs.cars); S.site.carsAsked = S.prefs.cars; S.site.openKitchen = S.prefs.openKitchen;                       // how many cars the 3D scene parks
   S.seen = new Set(); S.upperLayouts = []; S.up = null;
   $('uerr').hidden = true;
   await generate(false);
@@ -690,8 +778,11 @@ $('regen').onclick = () => {
   const now = readPrefs(), changed = !same(now, S.prefs, GROUND);
   if (changed) {                                                  // a changed request is drafted afresh for the ground floor; the first floor is drafted again when this one is chosen
     Object.assign(S.prefs, Object.fromEntries(GROUND.map((k) => [k, now[k]])));
+    S.site.cars = Math.max(1, S.prefs.cars); S.site.carsAsked = S.prefs.cars;
+    S.site.openKitchen = S.prefs.openKitchen;
     S.beds = S.prefs.beds; S.seen = new Set(); S.upperLayouts = []; S.up = null; $('uerr').hidden = true;
   }
+  S.porchBase = {};
   generate(!changed, 'regen');
 };
 /** The redraft buttons say what they will do: the same request again, or the changes just made. */
@@ -716,18 +807,29 @@ const terraceTag = (L) => { const t = terraceArea(L.rects); return t >= 40 ? `te
 /** The card of a ground-floor layout: with its first floor beside it once that is drafted. */
 function layoutCard(L, i) {
   const warn = L.checks.length - L.score;
+  const combined = L.rooms.some(r => r.type === 'lounge') && !L.rooms.some(r => r.type === 'dining');
+  const flowLabel = L.openLiving ? 'Open living and dining' : combined ? 'Combined lounge and dining area' : 'No wide shared living and dining wall';
+  const zone = type => {
+    const r = L.rooms.find(q=>q.type===type);
+    if(!r) return '';
+    const depth=(r.z+r.d/2-L.B.z)/L.B.d;
+    return r.name+' '+(depth<0.35?'front':depth>0.65?'rear':'middle')+' '+(r.x+r.w/2<L.B.x+L.B.w/2?'left':'right');
+  };
+  const flow = '<p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
+    + (S.prefs.openLiving ? '<p class="fine">'+flowLabel+'</p>' : '')
+    + (S.prefs.openKitchen ? '<p class="fine">'+(L.openKitchen?'Open kitchen':'Kitchen retained a door due to wall clearance')+'</p>':'');
   const U = S.prefs.storeys === 2 && L.uppers ? L.uppers[L.upPick ?? 0] : null;
-  if (!U) return `${planSVG(L)}<h4>${L.label}: ${L.tag}</h4><p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
+  if (!U) return `${planSVG(L)}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
   const uw = U.checks.length - U.score;
-  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { maxW: 200, maxH: 330, labels: false })}</figure><figure><figcaption>First floor</figcaption>${planSVG(U, { maxW: 200, maxH: 330, labels: false })}</figure></div>`
-    + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4><p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
+  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor</figcaption>${planSVG(U, { maxW: 350, maxH: 470, labels: true })}</figure></div>`
+    + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
     + `<span class="badge ${warn || uw ? 'w' : ''}">${L.score}/${L.checks.length} and ${U.score}/${U.checks.length} checks passed</span>`;
 }
 function renderLayouts() {
   const L0 = S.layouts[0], two = S.prefs.storeys === 2, houses = two && S.layouts.some((L) => L.uppers);
   $('s2').querySelector('h2').textContent = houses ? 'Choose your house' : two ? 'Choose the ground floor' : 'Choose a layout';
   $('to3').textContent = houses ? 'Use this house' : two ? 'Use this ground floor' : 'Use this layout';
-  $('s2sub').textContent = localize(`${S.plot.w} x ${S.plot.d} ft plot, ${L0.beds} bedroom${L0.beds === 1 ? '' : 's'}${two ? ' downstairs' : ''}${houses ? ` and ${S.layouts.find((L) => L.uppers).uppers[0].beds} upstairs. Each option shows the ground floor and the first floor drafted over it, side by side` : two ? '. The stairs are placed for the first floor, which comes next' : ''}. Drafted by the Naqsha model and rule-checked. Pick one to adjust its walls.${S.note ? ` ${S.note}` : ''}`);
+  $('s2sub').textContent = localize(`${S.plot.w} x ${S.plot.d} ft plot, ${L0.beds} bedroom${L0.beds === 1 ? '' : 's'}${two ? ' downstairs' : ''}${houses ? ` and ${S.layouts.find((L) => L.uppers).uppers[0].beds} upstairs. Paired plans show both floors. Other options get a first floor when selected` : two ? '. The stairs are placed for the first floor, which comes next' : ''}. Drafted by the Naqsha model and rule-checked. Pick one to adjust its walls.${S.note ? ` ${S.note}` : ''}`);
   const host = $('layouts');
   host.innerHTML = '';
   S.layouts.forEach((L, i) => {
@@ -753,10 +855,11 @@ function showChecks() {
 function select(id) {
   const idx = S.layouts.findIndex((l) => l.id === id);
   S.sel = S.layouts[idx];
+  S.up = null;
   [...$('layouts').children].forEach((c, i) => c.classList.toggle('sel', i === idx));
   showChecks();
   $('to3').disabled = false;
-  if (S.prefs.storeys === 2) $('to3').textContent = S.sel.uppers ? 'Use this house' : 'Use this ground floor';
+  if (S.prefs.storeys === 2) $('to3').textContent = S.sel.uppers ? 'Review first floor' : 'Draft first floor';
   if (editor && editIdx === idx) return;                         // clicking the layout being edited: keep the editor as it is
   // editor: dragging a wall edits the plan; the rule check, cost, card and 3D all use the edited layout
   const fresh = $('editor').hidden;
@@ -773,13 +876,14 @@ function select(id) {
       const fam = S.layouts[idx].family;
       L.family = fam;
       const was = S.layouts[idx];
-      Object.assign(L, { uppers: was.uppers, upNote: was.upNote, upKey: was.upKey, upPick: was.upPick, upTerrace: was.upTerrace });
+      if (was.upKey && upKeyOf(L) === was.upKey) Object.assign(L, { uppers: was.uppers, upNote: was.upNote, upKey: was.upKey, upPick: was.upPick, upTerrace: was.upTerrace });
       L.tag = (FAMILY[fam] || 'Naqsha model') + (JSON.stringify(plan) !== JSON.stringify(editState.get(L.id).original) ? ', edited' : '');
       return L;
     },
     onChange: (L, live) => {
       S.layouts[idx] = S.sel = L;
       showChecks();
+      if (S.prefs.storeys===2) $('to3').textContent=L.uppers ? 'Review first floor' : 'Draft first floor';
       if (live) return;                                          // the card thumbnail is redrawn when the drag ends
       card.innerHTML = layoutCard(L, idx);
     },
@@ -823,7 +927,7 @@ async function upperFor(ground, { regen, quick = false, retry = false }, onStatu
   const { upBeds, upBaths, terrace, upDrawing } = S.prefs;
   const tries = [[upBeds, upBaths, '']];
   if (upBaths > upBeds) tries.push([upBeds, upBeds, `${upBaths} washrooms upstairs do not fit with this ground floor, so these have ${upBeds}, one attached to each bedroom.`]);
-  for (let b = upBeds - 1; b >= 1; b--) tries.push([b, b + 1, `${upBeds} bedrooms do not fit upstairs over this ground floor, so these have ${b}.`], [b, b, `${upBeds} bedrooms do not fit upstairs over this ground floor, so these have ${b}.`]);
+  for (let b = upBeds - 1; b >= 1; b--) tries.push([b, b, `${upBeds} bedrooms do not fit upstairs over this ground floor, so these have ${b}.`]);
   let shownPct = 0;                                             // the percentage never goes back when a step-down starts drafting again
   const status = (m) => {
     const q = /\((\d+)%\)/.exec(String(m));
@@ -842,7 +946,7 @@ async function upperFor(ground, { regen, quick = false, retry = false }, onStatu
 /** A first floor over each ground floor, so the options are whole houses. Pre-drafting has a time budget; a ground floor it did
  *  not get to (or that no first floor fitted quickly) stays an ordinary option, and its first floor is drafted when it is picked. */
 async function withUppers(layouts, btn) {
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 14000;
   let got = 0;
   for (let i = 0; i < layouts.length; i++) {
     const L = layouts[i];
@@ -900,6 +1004,7 @@ function selectUpper(idx) {
   S.up = S.upperLayouts[idx];
   const host = $('ulayouts');
   [...host.children].forEach((c, i) => c.classList.toggle('sel', i === idx));
+  S.sel.upPick = idx;
   showUpperChecks();
   $('uto3').disabled = false;
   if (upEditor && upIdx === idx) return;
@@ -918,6 +1023,7 @@ function selectUpper(idx) {
     },
     onChange: (L, live) => {
       S.upperLayouts[idx] = S.up = L;
+      if (S.sel.uppers) S.sel.uppers[idx] = L;
       showUpperChecks();
       if (!live) host.children[idx].innerHTML = upCard(L);
     },
@@ -984,21 +1090,48 @@ function swatches(host, list, cur, onPick, look = null) {
     onPick(hex);
   });
 }
-let renderTicket = 0;
-/** The three style cards: a 3D render of the house from the street (drawn one after another so the page stays responsive). */
+// Render only nearby cards, one per paint. Discard queued work when settings change.
+let previews, previewTimer;
 function drawStyleCards() {
-  const ticket = ++renderTicket;
-  const cards = [...$('styles').children];
-  STYLE_IDS.forEach((id, i) => {
-    const img = cards[i].querySelector('.shot');
+  previews?.disconnect();
+  clearTimeout(previewTimer);
+  const pending = new Set();
+  const observer = previews = new IntersectionObserver(entries => {
+    if (observer !== previews) return;
+    for (const entry of entries) {
+      if (entry.isIntersecting) pending.add(entry.target);
+      else pending.delete(entry.target);
+    }
+    schedule();
+  }, { rootMargin: '100px' });
+  function schedule() {
+    clearTimeout(previewTimer);
+    if (!pending.size || !$('viewer').hidden) return;
+    previewTimer = setTimeout(() => requestAnimationFrame(async () => {
+      if (observer !== previews || !$('viewer').hidden || !pending.size || $('s3').hidden) return;
+      const img = [...pending].find(i => i.dataset.style === S.style) || pending.values().next().value;
+      pending.delete(img);
+      observer.unobserve(img);
+      const width = Math.min(900, Math.max(450, Math.ceil(img.clientWidth * devicePixelRatio / 3) * 3));
+      try {
+        const { renderFront } = await load3D();
+        if (observer !== previews) return;
+        delete img.parentElement.dataset.error;
+        renderFront(S.sel, img.dataset.style, S.up, { canvas: img, colors: S.colors, width, height: width * 2 / 3, site: S.site, view: $('fview').value });
+      } catch (err) {
+        img.width = 0;
+        img.parentElement.dataset.error = 'Preview unavailable. Check WebGL support.';
+        console.warn('Could not render the front of the house.', err);
+      }
+      img.parentElement?.classList.remove('loading');
+      schedule();
+    }), 65);
+  }
+  for (const img of $('styles').querySelectorAll('.shot')) {
     img.parentElement.classList.add('loading');
-    setTimeout(() => {
-      if (ticket !== renderTicket) return;
-      try { img.src = renderFront(S.sel, id, S.up, { colors: S.colors, width: 900, height: 600, site: S.site }); }
-      catch (err) { console.warn('Could not render the front of the house.', err); }
-      img.parentElement.classList.remove('loading');
-    }, 30 + i * 60);
-  });
+    observer.observe(img);
+  }
+  previews.resume = schedule;
 }
 // the colour rows of step 3; a colour taken from the visitor's photo is added to the row it belongs to
 function drawSwatches() {
@@ -1014,10 +1147,22 @@ function relayout(plan, idx) {
   return planToLayout({ text: plan.tree ? treeSerialize(plan) : serialize(plan), plan, checks, score: score(checks) }, idx);
 }
 
+for (const id of LOOK_IDS) $('flook').add(new Option(LOOKS[id].name, id));
+$('flook').onchange = () => { S.look = $('flook').value; };
+$('fview').onchange = drawStyleCards;
+$('jumpDesign').onchange = () => {
+  const key=$('jumpDesign').value;
+  const target=key==='selected' ? $('styles').querySelector('.sel') || $('styles') : $(key);
+  $('jumpDesign').value='';
+  target?.scrollIntoView({block:'center'});
+  target?.focus({preventScroll:true});
+};
 function bindFacade() {
   const set = (key, v) => { S.site[key] = v; drawStyleCards(); };
+  $('fscreen').value = S.site.screen; $('fscreen').onchange = () => set('screen', $('fscreen').value);
   $('ffront').value = S.site.facade || 'auto'; $('ffront').onchange = () => set('facade', $('ffront').value);
   $('fnew').onclick = () => { S.site.facadeSeed = (S.site.facadeSeed || 0) + 1; $('ffront').value = 'gen'; set('facade', 'gen'); };      // every press draws another front from the generator
+  $('fmumty').value = S.site.mumty; $('fmumty').onchange = () => set('mumty', $('fmumty').value);
   $('froof').value = S.site.roof; $('froof').onchange = () => set('roof', $('froof').value);
   $('fwin').value = S.site.windows; $('fwin').onchange = () => set('windows', $('fwin').value);
   $('fshut').value = S.site.shutters ? '1' : '0'; $('fshut').onchange = () => set('shutters', $('fshut').value === '1');
@@ -1033,7 +1178,14 @@ function bindFacade() {
     const mode = $('fporch').value;
     const next = mode === 'keep' ? JSON.parse(JSON.stringify(base)) : setPorch(base, mode);
     if (!next) { note(mode === 'yes' ? 'There is no lawn strip wide enough in front for a car porch on this layout.' : 'This layout has no car porch to remove.'); $('fporch').value = 'keep'; return; }
-    S.layouts[idx] = S.sel = relayout(next, idx);
+    const changed = relayout(next, idx);
+    if (S.up && upKeyOf(changed)!==upKeyOf(S.sel)) {
+      note('This porch would change the first-floor support. Return to the plan to revise both floors.');
+      $('fporch').value='keep';
+      return;
+    }
+    if (S.up) Object.assign(changed,{uppers:S.upperLayouts.slice(),upPick:S.sel.upPick,upKey:upKeyOf(changed),upTerrace:S.prefs.terrace});
+    S.layouts[idx] = S.sel = changed;
     note(mode === 'keep' ? '' : 'Only the car porch changed; the rooms are as they were.');
     drawStyleCards();
     if ($('pair3') && !$('pair3').hidden) drawPair($('pair3'));
@@ -1074,13 +1226,16 @@ function renderStyles() {
   const host = $('styles');
   host.innerHTML = '';
   S.style = null; $('to4').disabled = true;
+  $('designChoice').textContent = 'Select a design';
   STYLE_IDS.forEach((id) => {
     const st = STYLES[id];
     const el = document.createElement('button');
     el.className = 'opt style';
-    el.innerHTML = `<span class="shotbox"><img class="shot" alt="Front of the house in the ${st.name} style" width="900" height="600"></span><h4>${st.name}</h4><p>${st.blurb}</p>`;
+    el.innerHTML = `<span class="shotbox"><canvas class="shot" data-style="${id}" role="img" aria-label="Front of the house in the ${st.name} style"></canvas></span><h4>${st.name}</h4><p>${st.blurb}</p>`;
     el.onclick = () => {
       S.style = id;
+      $('designChoice').textContent = st.name;
+      S.look = $('flook').value;
       [...host.children].forEach((c) => c.classList.toggle('sel', c === el));
       $('to4').disabled = false;
     };
@@ -1089,17 +1244,17 @@ function renderStyles() {
   drawSwatches();
   bindFacade();
   swatches($('swwallc'), WALLC, S.site.wallColor, (c) => { S.site.wallColor = c; drawStyleCards(); });
-  const siteSel = [['swallstyle', 'wall'], ['swallh', 'wallH', Number], ['sgate', 'gate'], ['scar', 'car'], ['scarc', 'carColor']];
-  for (const [id, key, cast] of siteSel) { $(id).value = String(S.site[key]); $(id).onchange = () => { S.site[key] = cast ? cast($(id).value) : $(id).value; drawStyleCards(); }; }
+  const siteSel = [['swallstyle', 'wall'], ['swallh', 'wallH', Number], ['sgate', 'gate'], ['sgatefinish', 'gateFinish'], ['scar', 'car'], ['scarc', 'carColor']];
+  for (const [id, key, cast] of siteSel) { $(id).value = String(S.site[key]); $(id).onchange = () => { S.site[key] = cast ? cast($(id).value) : $(id).value; if (key === 'car' && S.site.car !== 'none') S.site.carsAsked ||= 1; if (key !== 'car' && key !== 'carColor') drawStyleCards(); }; }
   drawStyleCards();
   if (S.wantStyle && STYLES[S.wantStyle]) { const i = STYLE_IDS.indexOf(S.wantStyle); if (i >= 0) host.children[i].click(); }   // the style the visitor asked for in words
 }
 
 /** One sheet with the plan of every floor and the front of the house, saved as a PNG (nothing leaves the browser). */
-function planSheet(styleId) {
+function planSheet(styleId, renderFront) {
   const parts = [{ svg: planSVG(S.sel, { furniture: true }), cap: S.up ? 'Ground floor' : 'Floor plan' }];
   if (S.up) parts.push({ svg: planSVG(S.up, { furniture: true }), cap: 'First floor' });
-  const front = renderFront(S.sel, styleId, S.up, { colors: S.colors, width: 1200, height: 800, site: S.site });
+  const front = renderFront(S.sel, styleId, S.up, { colors: S.colors, width: 1200, height: 800, site: S.site, view: $('fview').value });
   const size = (svg) => svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
   const H = 520, gap = 30, top = 70;
   let x = gap, body = '';
@@ -1119,8 +1274,17 @@ function planSheet(styleId) {
     + `<rect width="100%" height="100%" fill="#fbf8f1"/><text x="${gap}" y="34" font-size="22" font-weight="600" fill="#3a2f2c">Naqsha AI house plan</text>`
     + `<text x="${gap}" y="56" font-size="14" fill="#6b5f5a">${t}. Concept only, not a stamped drawing.</text>${body}</svg>` };
 }
-function downloadSheet() {
-  const { W, Ht, svg } = planSheet(S.style || STYLE_IDS[0]);
+async function downloadSheet() {
+  let sheet;
+  try {
+    const { renderFront } = await load3D();
+    sheet = planSheet(S.style || STYLE_IDS[0], renderFront);
+  } catch (error) {
+    console.warn(error);
+    $('designError').textContent = 'Could not export the elevation. Check your connection and WebGL support.';
+    return;
+  }
+  const { W, Ht, svg } = sheet;
   const img = new Image();
   img.onload = () => {
     const c = document.createElement('canvas'), k = 2;
@@ -1148,15 +1312,17 @@ const VIEW_HINT = {
   street: 'The street view. Drag to look around the house.',
   showcase: 'The house turns slowly. Drag to take over.',
 };
-function openViewer() {
+function openViewer({ createViewer, timeName }, preview = false, upper = S.up) {
+  const style = preview ? S.wantStyle || 'lahore' : S.style;
+  const look = (preview ? $('flook').value : S.look) || STYLES[style].look || lookFor(STYLES[style].family);
   $('viewer').hidden = false;
   document.body.style.overflow = 'hidden';
-  $('vfloor').hidden = !S.up;
+  $('vfloor').hidden = !upper;
   $('vfloor').textContent = 'Go upstairs';
   $('vview').value = 'walk';
   $('vdoors').textContent = 'Open all doors';
   let doorsOpen = false, carNote = '';
-  S.look ||= lookFor(STYLES[S.style].family);
+  S.look = look;
   music ||= createMusic();
   const card = (info) => {
     $('tourcard').hidden = !info;
@@ -1167,9 +1333,9 @@ function openViewer() {
     $('tcpoint').textContent = info.point;
     $('tourcard').style.animation = 'none'; void $('tourcard').offsetWidth; $('tourcard').style.animation = '';
   };
-  S.viewer = createViewer($('vhost'), S.sel, S.style, {
+  S.viewer = createViewer($('vhost'), S.sel, style, {
     onRoom: (n) => ($('hudroom').textContent = n),
-    onCars: (c) => { carNote = c && c.want > c.inside + c.outside ? `Only ${c.inside + c.outside} of ${c.want} cars could be parked.` : c && c.outside ? `${c.inside} car${c.inside === 1 ? '' : 's'} inside the plot, ${c.outside} on the footpath outside the gate.` : ''; $('hudhint').textContent = (carNote ? carNote + ' ' : '') + (VIEW_HINT[S.viewer ? S.viewer.mode : 'walk'] || ''); },
+    onCars: (c) => { carNote = c && c.want > c.inside + c.outside ? `Only ${c.inside + c.outside} of ${c.want} cars could be parked.` : c && c.outside ? `${c.inside} car${c.inside === 1 ? '' : 's'} inside the plot, ${c.outside} on the street outside the gate.` : ''; $('hudhint').textContent = (carNote ? carNote + ' ' : '') + (VIEW_HINT[S.viewer ? S.viewer.mode : 'walk'] || ''); },
     onFloor: (f) => ($('vfloor').textContent = f ? 'Go downstairs' : 'Go upstairs'),
     onTour: (on, finished) => {
       $('vtour').textContent = on ? 'Stop tour' : 'Start tour';
@@ -1185,16 +1351,17 @@ function openViewer() {
       if (show) $('doorprompttxt').textContent = `${d.open ? 'Close' : 'Open'} ${d.label}`;
     },
     onMode: (mode, roof) => {
+      $('walkpad').hidden = !['walk','follow'].includes(mode);
       $('vview').value = mode;
       $('vroof').textContent = roof ? 'Hide roof' : 'Show roof';
       $('vreset').hidden = !['walk', 'follow', 'tour'].includes(mode);
-      $('vcutl').hidden = !(S.up && ['doll', 'top', 'street', 'showcase'].includes(mode));
+      $('vcutl').hidden = !(upper && ['doll', 'top', 'street', 'showcase'].includes(mode));
       $('vdoll').textContent = mode === 'doll' ? 'Walk inside' : 'Dollhouse';
       if (!['walk', 'follow'].includes(mode)) $('doorprompt').hidden = true;
       $('vdoors').hidden = !['walk', 'follow', 'tour'].includes(mode);
       $('hudhint').textContent = (carNote ? carNote + ' ' : '') + (VIEW_HINT[mode] || '');
     },
-  }, S.up, S.colors, S.site, { look: S.look, time: S.time ?? 0.36 });
+  }, upper, S.colors, S.site, { look: S.look, time: S.time ?? 0.36 });
   $('vpalette').hidden = true;
   card(null);
   $('vcolors').setAttribute('aria-expanded', 'false');
@@ -1207,9 +1374,32 @@ function openViewer() {
   swatches($('vswwc'), WALLC, S.site.wallColor, (c) => v.setSite({ wallColor: c }));
   for (const [id, key, cast] of [['vwall', 'wall'], ['vwallh', 'wallH', Number], ['vgate', 'gate'], ['vcar', 'car'], ['vcarc', 'carColor']]) {
     $(id).value = String(S.site[key]);
-    $(id).onchange = () => { const val = cast ? cast($(id).value) : $(id).value; S.site[key] = val; v.setSite({ [key]: val }); };
+    $(id).onchange = () => { const val = cast ? cast($(id).value) : $(id).value; S.site[key] = val;
+      if (key === 'car' && val !== 'none') S.site.carsAsked ||= 1;
+      v.setSite({ [key]: val, carsAsked:S.site.carsAsked }); };
   }
-  $('vfov').value = 95;
+  $('visit').replaceChildren(new Option('Choose a room',''));
+  [S.sel,upper].forEach((lay,f) => {
+    if (!lay) return;
+    for (const room of lay.rooms.filter(r => !r.annex && r.type !== 'stairs')) {
+      const parent = lay.rooms.find(q => q.id === room.parent);
+      const label = (upper ? (f ? 'Up · ' : 'Ground · ') : '') + room.name + (parent ? ' · '+parent.name : '');
+      $('visit').add(new Option(label, f+'|'+room.id));
+    }
+  });
+  $('visit').onchange = () => {
+    if (!$('visit').value) return;
+    const [f,id] = $('visit').value.split('|');
+    if (!v.visit(+f,id)) $('hudroom').textContent = 'No clear standing space here';
+    $('visit').value = '';
+    if ($('viewtools').getAttribute('aria-expanded') === 'true') $('viewtools').click();
+  };
+  $('veye').oninput = () => {
+    $('eyeValue').textContent = $('veye').value + ' cm';
+    v.setEye(+$('veye').value);
+  };
+  $('veye').oninput();
+  $('vfov').value = v.fov;
   $('vfov').oninput = () => v.setFov(+$('vfov').value);
   $('vview').onchange = () => { const m = $('vview').value; if (m === 'tour') v.startTour(); else { if (v.touring) v.stopTour(); v.setMode(m); } };
   $('vtour').textContent = 'Start tour'; $('vmusic').hidden = true;
@@ -1218,23 +1408,111 @@ function openViewer() {
   $('vmusic').onclick = () => { const m = !music.muted; music.setMuted(m); if (!m) music.start(); $('vmusic').textContent = m ? 'Music off' : 'Music on'; $('vmusic').setAttribute('aria-pressed', String(!m)); };
   $('vmusic').textContent = music.muted ? 'Music off' : 'Music on';
   $('vlooks').innerHTML = LOOK_IDS.map((id) => `<button type="button" role="radio" data-look="${id}" aria-checked="${id === S.look}">${LOOKS[id].name}</button>`).join('');
-  $('vlooks').onclick = (e) => { const b = e.target.closest('button[data-look]'); if (!b) return; S.look = b.dataset.look; v.setLook(S.look); [...$('vlooks').children].forEach((c) => c.setAttribute('aria-checked', String(c === b))); };
+  $('vlooks').onclick = (e) => { const b = e.target.closest('button[data-look]'); if (!b) return; S.look = b.dataset.look; $('flook').value = S.look; v.setLook(S.look); [...$('vlooks').children].forEach((c) => c.setAttribute('aria-checked', String(c === b))); };
   $('vtime').value = Math.round((S.time ?? 0.36) * 100); $('vtimename').textContent = timeName(S.time ?? 0.36);
-  $('vtime').oninput = () => { S.time = +$('vtime').value / 100; v.setTime(S.time); $('vtimename').textContent = timeName(S.time); };
+  let lightFrame = 0;
+  $('vtime').oninput = () => {
+    S.time = +$('vtime').value / 100;
+    $('vtimename').textContent = timeName(S.time);
+    if (!lightFrame) lightFrame = requestAnimationFrame(() => {
+      lightFrame = 0;
+      if (S.viewer === v) v.setTime(S.time);
+    });
+  };
   $('vcut').value = 'all';
   $('vcut').onchange = () => v.setCutaway($('vcut').value);
   $('vdoors').onclick = () => { doorsOpen = !doorsOpen; v.setAllDoors(doorsOpen); $('vdoors').textContent = doorsOpen ? 'Close all doors' : 'Open all doors'; };
   $('doorprompt').onclick = () => v.toggleNearestDoor();
+  if (preview) {
+    if (upper) {
+      $('vcut').value = $('su').hidden ? 'ground' : 'first';
+      v.setCutaway($('vcut').value);
+    }
+    v.setMode('doll');
+  }
 }
-$('to4').onclick = openViewer;
+for (const prefix of ['', 'u']) {
+  const button = $(prefix+'preview');
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const api = await load3D();
+      if ($(prefix ? 'su' : 's2').hidden || S.viewer) return;
+      const upper = prefix ? S.up : S.sel.uppers?.[S.sel.upPick ?? 0];
+      openViewer(api,true,upper || null);
+    } catch (err) {
+      console.warn(err);
+      S.viewer?.dispose(); S.viewer = null;
+      $('viewer').hidden = true;
+      document.body.style.overflow = '';
+      $(prefix+'roomInfo').textContent = '3D unavailable. Check WebGL support or continue with the plan.';
+    } finally { button.disabled = false; }
+  };
+}
+$('fullscreen').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $('viewer').requestFullscreen();
+  } catch { $('hudroom').textContent = 'Full screen unavailable in this browser'; }
+};
+$('fullscreen').hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange', () => {
+  $('fullscreen').textContent = document.fullscreenElement ? 'Windowed' : 'Full screen';
+});
+$('to4').onclick = async () => {
+  $('to4').disabled = true;
+  $('designError').textContent = '';
+  try {
+    const api = await load3D();
+    if (!$('s3').hidden) openViewer(api);
+  } catch (error) {
+    console.warn(error);
+    S.viewer?.dispose();
+    S.viewer = null;
+    $('viewer').hidden = true;
+    document.body.style.overflow = '';
+    $('designError').textContent = 'Could not open the walkthrough. Check your connection and WebGL support.';
+    previews?.resume();
+  } finally {
+    $('to4').disabled = !S.style;
+  }
+};
+$('viewtools').onclick = () => {
+  const open = $('viewtools').parentElement.classList.toggle('expanded');
+  $('viewtools').setAttribute('aria-expanded',String(open));
+  if (!open) {
+    $('vpalette').hidden = true;
+    $('vcolors').setAttribute('aria-expanded','false');
+  }
+};
+$('morelooks').onclick = () => {
+  const open = $('showbar').classList.toggle('expanded');
+  $('morelooks').setAttribute('aria-expanded', String(open));
+};
 $('vcolors').onclick = () => { const p = $('vpalette'); p.hidden = !p.hidden; $('vcolors').setAttribute('aria-expanded', String(!p.hidden)); };
 $('vroof').onclick = () => { const v = S.viewer; v.setRoof(!v.roofVisible); $('vroof').textContent = v.roofVisible ? 'Hide roof' : 'Show roof'; };
 $('vreset').onclick = () => S.viewer.resetWalk();
 $('vfloor').onclick = () => S.viewer.setFloor(S.viewer.floor ? 0 : 1);
+function immersive(on) {
+  $('viewer').classList.toggle('immersive',on);
+  $('restoreTools').hidden = !on;
+}
+$('hideTools').onclick = () => immersive(true);
+$('restoreTools').onclick = () => immersive(false);
 $('vback').onclick = () => {
+  immersive(false);
+  if (document.fullscreenElement === $('viewer')) document.exitFullscreen().catch(() => {});
   music?.stop();
+  $('viewtools').parentElement.classList.remove('expanded');
+  $('viewtools').setAttribute('aria-expanded','false');
+  $('showbar').classList.remove('expanded');
+  $('morelooks').setAttribute('aria-expanded','false');
   S.viewer.dispose(); S.viewer = null;
-  $('viewer').hidden = true; document.body.style.overflow = '';
+  $('viewer').hidden = true;
+  document.body.style.overflow = '';
+  if ($('s3').hidden) return;
+  for (const [key, id] of [['wall','swallstyle'], ['wallH','swallh'], ['gate','sgate'], ['car','scar'], ['carColor','scarc']]) $(id).value = S.site[key];
+  drawStyleCards();
 };
 
 applyUnit();

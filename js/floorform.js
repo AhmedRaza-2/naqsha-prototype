@@ -15,7 +15,7 @@ export function readFloor(which) {
   const w = +$('pw').value, d = +$('pd').value, twoFloors = floorsNow() === 2;
   if (which === 'ground') {
     return { w, d, twoFloors, ground: true, beds: +$('pb').value, baths: +$('pbaths').value || +$('pb').value + 1,
-      drawing: !omitBox('drawing').checked, lounge: !omitBox('lounge').checked, dining: !omitBox('dining').checked, porch: $('pporch').value !== 'no', openk: $('popenk').value === 'yes', gbath: $('pgbath').value !== 'no' };
+      drawing: !omitBox('drawing').checked, lounge: !omitBox('lounge').checked, dining: !omitBox('dining').checked, porch: $('pporch').value !== 'no', flow: $('pflow').checked, openk: $('popenk').value === 'yes', gbath: $('pgbath').value !== 'no' };
   }
   return { w, d, twoFloors: true, ground: false, beds: +$('pup').value, baths: +$('pupbaths').value || +$('pup').value + 1,
     drawing: $('pupdraw').value === 'yes', lounge: true, terrace: $('pterr').value !== 'without', over: $('pupover').value === 'yes', hasPorch: $('pporch').value !== 'no' };
@@ -50,7 +50,12 @@ const floorOf = (inst) => (inst.scope === 'tabs' ? (floorsNow() === 2 ? inst.tab
 
 function tick(floor, k, on, quiet = false) {
   if (floor === 'ground') {
+    if (k === 'flow' && on) {
+      omitBox('dining').checked = omitBox('lounge').checked = false;
+    }
+    if (!on && (k === 'dining' || k === 'lounge')) $('pflow').checked = false;
     if (k === 'porch') setVal('pporch', on ? 'yes' : 'no');
+    else if (k === 'flow') { $('pflow').checked = on; fire($('pflow')); }
     else if (k === 'openk') setVal('popenk', on ? 'yes' : 'no');
     else if (k === 'gbath') setVal('pgbath', on ? 'yes' : 'no');
     else { const b = omitBox(k); if (b) { b.checked = !on; fire(b); } }
@@ -64,7 +69,7 @@ function stepper(inst, key, dir) {
   if (floor === 'ground') {
     if (key === 'cars') setVal('pcars', Math.min(6, Math.max(1, Math.max(1, +$('pcars').value) + dir)));
     else if (key === 'beds') setVal('pb', Math.min(6, Math.max(1, +$('pb').value + dir)));
-    else setVal('pbaths', Math.min(+$('pb').value + 2, Math.max(+$('pb').value, +$('pbaths').value + dir)));
+    else setVal('pbaths', Math.min(+$('pb').value + 1, Math.max(+$('pb').value, +$('pbaths').value + dir)));
   } else if (key === 'beds') setVal('pup', Math.min(4, Math.max(1, +$('pup').value + dir)));
   else setVal('pupbaths', Math.min(+$('pup').value + 1, Math.max(+$('pup').value, +$('pupbaths').value + dir)));
   inst.note = '';
@@ -89,12 +94,12 @@ function render(inst) {
   const room = (k, label) => pill(k, label, !!cfg[k], !cfg[k] && !a.can[k], !cfg[k] && !a.can[k] ? whyNot(cfg, k) : '');
   let rooms;
   if (floor === 'ground') {
-    rooms = `${room('drawing', 'Drawing room')}${room('lounge', 'TV lounge')}${room('dining', 'Dining room')}${pill('porch', 'Car porch', cfg.porch)}${pill('gbath', 'Drawing room washroom', cfg.gbath)}<span class="pill fixed"><span>Kitchen</span></span>${pill('openk', 'Open kitchen (counter, no wall)', cfg.openk)}`;
+    rooms = `${room('drawing', 'Drawing room')}${room('lounge', 'TV lounge')}${room('dining', 'Dining room')}${pill('porch', 'Car porch', cfg.porch)}${pill('gbath', 'Guest washroom', cfg.gbath)}<span class="pill fixed"><span>Kitchen</span></span>${pill('openk', 'Open kitchen', cfg.openk)}${pill('flow', 'Open-plan living and dining', cfg.flow)}`;
   } else {
     rooms = `<span class="pill fixed"><span>Family lounge</span></span>${room('drawing', 'Drawing room')}${room('terrace', 'Open terrace')}${cfg.hasPorch ? pill('over', 'Room over the car porch (bigger floor)', cfg.over) : ''}`;
   }
   const warn = [inst.note, ...a.msgs].filter(Boolean);
-  inst.host.innerHTML = `${tabs}<div class="ffbody"><div class="ffsteps">${step('beds', 'Bedrooms', cfg.beds)}${step('baths', 'Washrooms', cfg.baths)}${floor === 'ground' ? step('cars', 'Cars to park', Math.max(1, +$('pcars').value)) : ''}</div>`
+  inst.host.innerHTML = `${tabs}<div class="ffbody"><div class="ffsteps">${step('beds', 'Bedrooms', cfg.beds)}${floor==='ground'?step('baths', 'Washrooms', cfg.baths):'<span class="fine">One bath per bedroom</span>'}${floor === 'ground' ? step('cars', 'Cars to park', Math.max(1, +$('pcars').value)) : ''}</div>`
     + `<div class="ffrooms">${rooms}</div>`
     + `<p class="ffspace">About ${a.space} sq ft of floor on this level. The rooms you chose take about ${a.want}.</p>`
     + `${warn.length ? `<p class="ffwarn" role="status">${warn.join(' ')}</p>` : ''}</div>`;

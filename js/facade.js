@@ -12,9 +12,11 @@
 // another front that still makes sense. Everything stands in front of the walls the plan gives: no room, door or window moves.
 import * as THREE from 'three';
 
-export const FACADES = { frame: 'Entrance frame', tower: 'Feature wall', bands: 'Floating slabs', gen: 'A new variation', plain: 'Plain' };
-const AUTO = { modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
+export const FACADES = { portal: 'Deep portal', brick: 'Brick tower', frame: 'Entrance frame', tower: 'Feature wall', bands: 'Floating slabs', gen: 'A new variation', plain: 'Plain' };
+const AUTO = { dha: 'bands', bahria: 'tower', gulf: 'portal', lahore: 'brick', paris: 'plain', modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
 const PRESET = {
+  portal: { entry: 'frame', wall: false, slabs: 'roof', fins: false, cladUp: false, win: 'L', fill: 'stone', frameW: 3.2, proj: 1.8, rise: 2 },
+  brick: { entry: 'canopy', wall: true, wallMat: 'brick', slit: true, slabs: 'band', fins: false, cladUp: false, win: 'none', wallW: 0.28, proj: 1.6, rise: 1.9 },
   frame: { entry: 'frame', wall: false, slabs: 'none', fins: true, cladUp: false, win: 'box', fill: 'auto', frameW: 2.6, proj: 1.4, rise: 1.3 },
   tower: { entry: 'canopy', wall: true, wallMat: 'stone', slit: true, slabs: 'none', fins: false, cladUp: false, win: 'box', wallW: 0.3, proj: 0.7, rise: 2.2 },
   bands: { entry: 'portico', wall: false, slabs: 'C', fins: false, cladUp: true, win: 'box', fill: 'auto', proj: 2.2, rise: 1.6 },
@@ -55,7 +57,7 @@ export function buildFacade(c, g) {
   const UB = U ? U.B : null, flush = !!UB && Math.abs(UB.z - B.z) < 0.5;        // the first floor's front wall stands on the ground floor's
   const face = B.z - 0.375, wallTop = (U ? STOREY : 0) + H, roofTop = wallTop + SLAB + 2.6, split = U ? STOREY - 0.55 : Infinity;
   const mFeature = fam === 'spanish' ? mAccent : mTrim;                         // the frame and the slabs
-  const matOf = (k) => (k === 'timber' ? mSlats : k === 'stone' ? mStone : k === 'dark' ? mFrame : fam === 'modern' ? mSlats : mStone);     // 'auto': timber on a modern front, stone on the others
+  const matOf = (k) => (k === 'brick' ? mats.mBrick : k === 'timber' ? mSlats : k === 'stone' ? mStone : k === 'dark' ? mFrame : fam === 'modern' ? mSlats : mStone);     // 'auto': timber on a modern front, stone on the others
   const mFin = fam === 'classic' ? mAccent : mSlats;
   const mLamp = new THREE.MeshStandardMaterial({ color: '#fff3d0', emissive: '#ffd890', emissiveIntensity: 1.3 });
 

@@ -25,6 +25,7 @@ function plotFromArea(sqft) {
   return { w, d, marla };
 }
 
+// [FLOW 4] Pattern reader: regular expressions pull plot size, bedrooms, floors, porch ... from the sentence.
 export function parseRequest(raw) {
   raw = fromUrdu(raw);                                             // a request in Urdu script reads the same as in English
   const out = { understood: [], notes: [] };
@@ -159,8 +160,10 @@ export function parseRequest(raw) {
   else if (/\b(?:separate|alag|outside|bahar)\s*(?:stairs|seerhi|seedhi|zeena)\b|\bseparate\s*entrance\s*(?:for|to)\s*(?:the\s*)?(?:upper|first|top)/.test(t)) { out.stairs = 'separate'; say('Stairs', 'separate, door from outside'); }
   else if (/\broof\s*(?:stairs|access)\b|\bstairs\s*(?:to|for)\s*(?:the\s*)?roof\b/.test(t)) { out.stairs = 'inside'; say('Stairs', 'to the roof'); }
 
+  if (/\bopen[ -](?:plan|living|concept)\b/.test(t)) { out.openLiving = true; say('Living and dining', 'Open plan'); }
+  if (/\bopen[ -]kitchen\b/.test(t)) { out.openKitchen = true; say('Kitchen', 'Open'); }
   // ---- style and colours: "modern", "white house", "cream and brown"
-  const styles = { modern: /\b(?:modern|minimal|contemporary|box)\b/, classic: /\b(?:classic|classical|traditional|colonial|elegant)\b/, spanish: /\b(?:mediterranean|spanish|tile|tiles|terracotta\s*roof|desi)\b/ };
+  const styles = { dha: /\b(?:dha|islamabad)\b/, bahria: /\b(?:bahria|behria)\b/, gulf: /\b(?:arab|arabic|arabian|gulf|dubai|emirati|saudi)\b/, haveli: /\bhaveli\b/, lahore: /\b(?:pakistani|lahore|lahori|karachi)\b/, paris: /\b(?:european|french|paris|parisian)\b/, modern: /\b(?:modern|minimal|contemporary|box)\b/, classic: /\b(?:classic|classical|traditional|colonial|elegant)\b/, spanish: /\b(?:mediterranean|spanish|tile|tiles|terracotta\s*roof|desi)\b/ };
   for (const [k, re] of Object.entries(styles)) if (re.test(t)) { out.style = k; say('Style', k); break; }
   const palette = { white: '#f3f1ec', cream: '#eadfca', beige: '#e6d9bf', sand: '#e2cfa9', grey: '#cfcfca', gray: '#cfcfca', sage: '#c9d1bf', green: '#c9d1bf', terracotta: '#d9a98a', brown: '#b8956a', yellow: '#ecd9a0', pink: '#e8c4bd', blue: '#c3d3df', orange: '#e3b58a', safed: '#f3f1ec' };
   const cm = t.match(new RegExp(`\\b(${Object.keys(palette).join('|')})\\b\\s*(?:colou?r|house|walls?|ghar|exterior|paint)?`));

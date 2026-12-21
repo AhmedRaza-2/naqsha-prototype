@@ -1,8 +1,8 @@
 import { dim, fmtLen } from './units.js';
 // plan colours: cool drafting-sheet tints (public rooms sand-grey, bedrooms blue-grey, wet rooms teal), the same in light and dark mode
 const FILL = {
-  drawing: '#e7e5df', lobby: '#f4f5f4', lounge: '#ecebe6', dining: '#dde7e4',
-  kitchen: '#d0dfe0', bed: '#dfe8ee', bath: '#bdd0d6', gbath: '#bdd0d6', stairs: '#dcdedf',
+  drawing: '#f6e1bf', lobby: '#f4f5f4', lounge: '#f9edce', dining: '#f7e1bc',
+  kitchen: '#cde8d9', bed: '#dce7fb', bath: '#a9dfed', gbath: '#a9dfed', stairs: '#dcdedf',
   passage: '#f2f4f4', store: '#e1e3e1', dress: '#dde6ea', servant: '#e3e5e2', study: '#e5e8e4', prayer: '#eaebe6', other: '#e7e9e6',
 };
 const PAPER = '#ffffff', YARD = '#edf1f0', INK = '#14212b', WINDOW = '#4f8a96';
@@ -13,7 +13,7 @@ const PAPER = '#ffffff', YARD = '#edf1f0', INK = '#14212b', WINDOW = '#4f8a96';
  *  (upright) coordinates; vw x vh is the size the SVG ends up with. */
 export function planFrame(L, { maxW = 320, maxH = 470, landscape = true } = {}) {
   const { w: W, d: D } = L.plot;
-  const m = 24, road = 20, turn = landscape && D > W * 1.05;
+  const m = 24, road = 20, turn = landscape === 'rotate' || (landscape && D > W * 1.05);
   const [bw, bh] = turn ? [maxH, maxW] : [maxW, maxH];
   const s = Math.min((bw - 2 * m) / W, (bh - 2 * m - road) / D);
   const iw = 2 * m + W * s, ih = 2 * m + D * s + road;
@@ -42,7 +42,7 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
   }
   const order = [...L.rooms.filter((r) => !r.parent), ...L.rooms.filter((r) => r.parent)];
   for (const r of order) {
-    o += `<rect x="${X(r.x)}" y="${Y(r.z + r.d)}" width="${r.w * s}" height="${r.d * s}" fill="${FILL[r.type]}" stroke="${INK}" stroke-width="${r.parent ? 1.1 : 1.8}"/>`;
+    o += `<rect data-room="${r.id}" x="${X(r.x)}" y="${Y(r.z + r.d)}" width="${r.w * s}" height="${r.d * s}" fill="${FILL[r.type]}" stroke="${INK}" stroke-width="${r.parent ? 1.1 : 1.8}"/>`;
   }
   if (furniture && L.furniture) o += furnitureSVG(L.furniture, frame);
   for (const op of L.openings) {
@@ -79,19 +79,19 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
       const cx = X(r.x + r.w / 2), cy = Y(r.z + r.d / 2);
       const across = frame.turn ? r.d : r.w;                       // the room's width as the viewer sees it
       const small = r.parent || across * s < 62;
-      const fs = r.parent ? 7 : small ? 8 : 9.5;
+      const fs = r.parent ? 8 : small ? 10 : overlay ? 17 : 12;
       const nm = r.parent ? (r.name === 'Guest Bath' ? 'Guest bath' : r.name === 'Common Bath' ? 'Common bath' : 'Bath')
         : r.name.replace('Bedroom', 'Bed').replace('Master Bed', 'Master Bed').replace('Drawing Room', 'Drawing').replace('Lounge & Dining', 'Lounge/Dining');
       let tx = cx, ty = cy;
       const nameDy = r.parent ? -3 : 0;
       if (r.parent) { tx = X(r.x + r.w / 2); ty = Y(r.z + r.d / 2); }
       else if (r.att) { ty = Y(r.z + r.d / 2) + (r.att.z > r.z + r.d / 2 ? 0 : 0); tx = X(r.x + (r.att.x > r.x ? (r.w - r.att.w) / 2 : r.att.w + (r.w - r.att.w) / 2)); }
-      const maxPx = across * s - 4;
+      const maxPx = (r.att && !frame.turn ? Math.max(2,r.w-r.att.w) : across) * s - 4;
       const size = dim(r.w, r.d);
-      const [nx, ny] = off(tx, ty, 0, nameDy), [zx, zy] = off(tx, ty, 0, nameDy + (r.parent ? 8 : 10));
+      const [nx, ny] = off(tx, ty, 0, nameDy), [zx, zy] = off(tx, ty, 0, nameDy + (r.parent ? 9 : overlay ? 17 : 12));
       txt += `<text x="${nx}" y="${ny}" font-size="${fit(nm, fs, maxPx)}" text-anchor="middle" fill="#222" font-weight="${r.parent ? 500 : 600}" ${halo}>${nm}</text>`;
       // every room shows its size, washrooms and the kitchen included
-      txt += `<text x="${zx}" y="${zy}" font-size="${fit(size, r.parent ? 6.4 : 7.5, maxPx)}" text-anchor="middle" fill="#444" ${halo}>${size}</text>`;
+      txt += `<text x="${zx}" y="${zy}" font-size="${fit(size, r.parent ? 7 : overlay ? 12 : 8.5, maxPx)}" text-anchor="middle" fill="#444" ${halo}>${size}</text>`;
     }
     for (const p of open) {
       const cx = X(p.x + p.w / 2), cy = Y(p.z + p.d / 2), maxPx = (frame.turn ? p.d : p.w) * s - 4, [sx, sy] = off(cx, cy, 0, 10);
@@ -103,6 +103,7 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
   txt += `<text x="${X(W / 2)}" y="${Y(0) + 13}" font-size="9" text-anchor="middle" fill="#666">${fmtLen(W)}</text>`;
   txt += `<text x="${X(0) - 10}" y="${Y(D / 2)}" font-size="9" text-anchor="middle" fill="#666" transform="rotate(-90 ${X(0) - 10} ${Y(D / 2)})">${fmtLen(D)}</text>`;
   o += `<rect x="${X(-3)}" y="${vh - 9}" width="${W * s + 6 * s}" height="6" fill="#8d8d8d"/>`;
+  if (frame.turn) o += `<text x="${X(W/2)}" y="${vh-3.6}" font-size="7" font-weight="700" text-anchor="middle" fill="#fff" letter-spacing="2">ROAD</text>`;
   if (!frame.turn) txt += `<text x="${X(W / 2)}" y="${vh - 3.6}" font-size="5.5" fill="#fff" text-anchor="middle" letter-spacing="2">ROAD</text>`;
   if (frame.turn) txt = txt.replace(/<text x="([-\d.]+)" y="([-\d.]+)"(?![^>]*transform=)/g, '<text x="$1" y="$2" transform="rotate(-90 $1 $2)"');
   o += txt;

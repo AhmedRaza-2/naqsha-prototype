@@ -4,6 +4,7 @@
 //   wall between two rows            -> one row gets deeper, the next one shallower
 //   inner edges of a washroom        -> the washroom gets wider / deeper inside its room
 import { planFrame, planSVG } from './svg.js';
+import { fmtLen } from './units.js';
 import { OPEN } from './bands.js';
 import { turningStair } from './layout.js';
 
@@ -269,9 +270,38 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
   st.history ||= [];
   const { original, history } = st;
   let L = layout, drag = null;
-  const OPTS = { maxW: 640, maxH: 760 };                        // read the other way round when the plan lies on its side
+  const OPTS = { maxW: 600, maxH: 710, landscape: !matchMedia('(max-width: 700px)').matches };
+  const prefix = layout.upper ? 'u' : '';
+  const list = document.getElementById(prefix+'roomList');
+  const info = document.getElementById(prefix+'roomInfo');
+  const edit = document.getElementById(prefix+'roomEdit');
+  const rectOf = r => r && L.rects.find(q => q.i === r.rectIndex);
+  function identify() {
+    const r = L.rooms.find(room => room.id === list.value);
+    for (const node of host.querySelectorAll('[data-room]')) node.classList.toggle('located', node.dataset.room === r?.id);
+    const hit = rectOf(r);
+    edit.disabled = !hit || FIXED_TYPES.has(hit.t);
+    if (!r) { info.textContent = 'Select a room to locate it or drag a wall to resize.'; return; }
+    const location = (r.z+r.d/2-L.B.z)/L.B.d;
+    const position = location < 0.34 ? 'Front, near the road' : location > 0.66 ? 'Back of the house' : 'Middle of the house';
+    info.textContent = position + ' · ' + fmtLen(r.w) + ' × ' + fmtLen(r.d) + (edit.disabled ? ' · Fixed room type' : '');
+  }
+  function roomChoices() {
+    const selected = list.value;
+    list.replaceChildren(new Option('Highlight a room',''));
+    for (const r of L.rooms) {
+      const owner = L.rooms.find(q => q.id === r.parent);
+      list.add(new Option(r.name + (owner ? ' · '+owner.name : r.annex ? ' · extension' : ''), r.id));
+    }
+    if (L.rooms.some(r => r.id === selected)) list.value = selected;
+    identify();
+  }                        // read the other way round when the plan lies on its side
   const off = new AbortController();                            // removes the listeners when another layout is edited
   const sig = { signal: off.signal };
+  document.getElementById(prefix+'rotatePlan')?.addEventListener('click',()=>{
+    OPTS.landscape=host.querySelector('svg').dataset.turn ? false : 'rotate';
+    render();
+  },sig);
 
   // washroom edges are drawn first so a wall's grip is never hidden under a washroom edge's touch area
   const overlay = (f) => handles(L.plan, L).map((h, k) => {
@@ -292,13 +322,19 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
   function render() {
     pick = null;
     host.innerHTML = planSVG(L, { ...OPTS, overlay, furniture: st.showFurniture !== false });
+    if (list && !drag) roomChoices();
     undoBtn.disabled = !history.length;
     resetBtn.disabled = JSON.stringify(L.plan) === JSON.stringify(original);
   }
 
   function set(plan, push) {
+    const next=rebuild(plan);
+    if (push && (next.review.cramped || next.review.invalidBath || next.review.missed.length || next.review.through.length)) {
+      info.textContent='That change would disrupt access, shrink a bedroom too far or misplace a bathroom.';
+      return;
+    }
     if (push) history.push(L.plan);
-    L = rebuild(plan);
+    L = next;
     render();
     onChange(L, false);
   }
@@ -320,6 +356,7 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
     if (!accept(next)) return;                                   // e.g. a wall that would move the stairs of a first floor stays put
     if (JSON.stringify(next) !== JSON.stringify(L.plan)) {
       const nl = rebuild(next);
+      if (nl.review.cramped || nl.review.invalidBath || nl.review.missed.length || nl.review.through.length) return;
       if (stairsTooBig(nl) && !stairsTooBig(L)) return;           // the stairs do not grow past their proper size
       if (stairsTooSmall(nl, L)) return;                           // ... nor shrink into a stair that is cut short: the wall stops there
       L = nl; drag.moved = true; render(); onChange(L, true);
@@ -346,12 +383,12 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
   // click a room (without dragging) to change what it is
   let pick = null, swapFrom = null;                              // swapFrom: "Move" was chosen on this room, the next room clicked changes places with it
   const closePick = () => { pick?.remove(); pick = null; };
-  function openPick(e) {
+  function openPick(e, chosen) {
     const svg = host.querySelector('svg');
     if (!svg) return;
     const { px, py } = svgPoint(e), f = planFrame(L, OPTS);
     const x = (px - f.m) / f.s, z = L.plot.d - (py - f.m) / f.s;
-    const hit = (L.rects || []).filter((r) => r.t !== 'bath' && x >= r.x && x <= r.x + r.w && z >= r.y && z <= r.y + r.d)
+    const hit = chosen || (L.rects || []).filter((r) => r.t !== 'bath' && x >= r.x && x <= r.x + r.w && z >= r.y && z <= r.y + r.d)
       .sort((a, b) => a.w * a.d - b.w * b.d)[0];
     closePick();
     const box = host.getBoundingClientRect();
@@ -368,6 +405,10 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
       return;
     }
     if (!hit || FIXED_TYPES.has(hit.t)) return;
+    if (list) {
+      list.value = L.rooms.find(r => r.rectIndex === hit.i)?.id || '';
+      identify();
+    }
     const leaf = leafAt(L.plan, hit.i);
     if (!leaf || leaf.t !== hit.t) return;
     // rooms beside this one (a wall of 3 ft or more in common) it can be joined to
@@ -390,6 +431,25 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
         + `<button type="button" class="rm">Remove this room</button><span class="msg" role="status"></span>`;
     host.append(pick);
     const msg = pick.querySelector('.msg');
+    if (!hit.join) {
+      const swap = document.createElement('select');
+      swap.setAttribute('aria-label','Swap with another room');
+      swap.add(new Option('Swap positions with…',''));
+      for (const r of L.rooms) {
+        const q = rectOf(r);
+        if (q && !r.annex && q.i !== hit.i && !FIXED_TYPES.has(q.t)) swap.add(new Option(r.name,q.i));
+      }
+      swap.onchange = () => {
+        if (swap.value === '') return;
+        tryIt(swapLeaves(L.plan,hit.i,+swap.value),'These rooms cannot exchange positions with their current dimensions.');
+      };
+      msg.before(swap);
+    }
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.textContent = 'Close';
+    done.onclick = closePick;
+    pick.append(done);
     const tryIt = (next, why) => {
       if (!next) { msg.textContent = why; return; }
       if (!accept(next)) { msg.textContent = 'That would break a rule this floor must keep (a kitchen, a drawing room, the number of bedrooms).'; return; }
@@ -481,6 +541,18 @@ export function mountEditor(host, layout, { rebuild, onChange, undoBtn, resetBtn
   window.addEventListener('pointerup', () => end(true), sig);
   window.addEventListener('pointercancel', () => end(false), sig);   // system gesture, second finger: undo the drag
 
+  if (list) {
+    list.addEventListener('change', () => { closePick(); identify(); }, sig);
+    edit.addEventListener('click', () => {
+      const hit = rectOf(L.rooms.find(r => r.id === list.value));
+      if (!hit) return;
+      swapFrom = null;
+      host.classList.remove('swapping');
+      const box = host.getBoundingClientRect();
+      openPick({clientX:box.left+24,clientY:box.top},hit);
+      pick?.querySelector('select')?.focus();
+    }, sig);
+  }
   if (furnBtn) {
     const label = () => (furnBtn.textContent = st.showFurniture === false ? 'Show furniture' : 'Hide furniture');
     label();

@@ -30,11 +30,12 @@
 
   <main>
     <section id="s1" class="step">
-      <h1>Apna ghar, plot size se shuru</h1>
-      <p class="lead">Tell us about your plot and the rooms you want. The layouts, the 3D house and the walk-through all follow from this page.</p>
+      <h1>Plan your home</h1>
+      <p class="lead">Choose a plot, adjust the rooms and compare up to three layouts. You can change the design later.</p>
       <div class="s1grid">
         <div class="s1main">
-          <div class="card block quick" id="blk-describe">
+          <details class="card block quick" id="blk-describe">
+            <summary>Prefer to type or speak? <span>English or Urdu</span></summary>
             <label class="blabel" for="nl">Say it in one line <span class="opt-tag">optional, English or Roman Urdu</span></label>
             <div class="nlrow">
               <input id="nl" placeholder="e.g. 10 marla, 2 floors, 4 bed, car porch" autocomplete="off" enterkeyhint="go">
@@ -67,11 +68,17 @@
             <button class="btn" id="voiceagain" type="button">Speak again</button>
           </div>
           </div>
-          </div>
+          </details>
 
           <div class="card block" id="blk-plot">
-            <h3><span class="n">1</span>Your plot</h3>
+            <h3><span class="n">1</span>Plot size</h3>
+            <p class="fieldhelp">Choose a plot, slide to resize, or type exact dimensions. The width faces the road.</p>
             <div class="presets" id="presets" role="group" aria-label="Common plot sizes"></div>
+            <div class="plotAdjust">
+              <label for="plotScale">Plot area <output id="plotSize"></output></label>
+              <input id="plotScale" type="range" min="3" max="60" step="0.5" value="5" aria-label="Plot area in marla">
+              <button id="swapFront" class="btn sm" type="button">Swap width &amp; depth</button>
+            </div>
             <div class="dimrow">
               <label class="field"><span id="lpw">Width (ft)</span><input id="pwu" type="number" min="1" step="any" inputmode="decimal" value="25"></label>
               <span class="times" aria-hidden="true">&times;</span>
@@ -84,7 +91,7 @@
           </div>
 
           <div class="card block" id="blk-house">
-            <h3><span class="n">2</span>Your house</h3>
+            <h3><span class="n">2</span>Floors and rooms</h3>
             <div class="floorsrow" id="floorsrow">
               <span class="swlabel">Floors</span>
               <div class="seg" id="fseg" role="radiogroup" aria-label="Number of floors">
@@ -92,10 +99,21 @@
                 <button type="button" role="radio" data-f="2" aria-checked="false">Two floors</button>
               </div>
             </div>
+            <p class="fieldhelp" id="roomhelp">Use + and − for room counts. Select the extras you want to include.</p>
             <div id="ffhost"></div>
             <div class="advice" id="advice" aria-live="polite"></div>
           </div>
 
+          <div class="card block">
+            <h3><span class="n">3</span>House style <span class="opt-tag">Optional</span></h3>
+            <label class="field">Layout priority<select id="priority"><option value="balanced">Balanced family home</option><option value="privacy">Guests separate from family</option><option value="hosting">Short kitchen-to-table route</option></select></label>
+            <label class="field">Start with a look<select id="startStyle"><option value="">Compare all designs</option></select></label>
+            <div class="stylePicks">
+              <button type="button" data-concept="dha"><span>DHA Islamabad</span></button>
+              <button type="button" data-concept="bahria"><span>Bahria Villa</span></button>
+            </div>
+            <p class="fine" id="styleHint">Your choice sets the front and interior. Room sizes follow your plot.</p>
+          </div>
           <details class="prefs" id="prefs">
             <summary>More choices <span class="fine">open space, layout type, stairs, lawn</span></summary>
             <h4 class="pgroup">Layout</h4>
@@ -136,7 +154,7 @@
                 <select id="pstairs"><option value="auto" selected>Automatic (none up to 7 marla on one floor)</option><option value="inside">Keep stairs inside</option><option value="separate">Separate stairs, door from outside</option><option value="none">No stairs</option></select>
               </label>
             </div>
-            <p class="fine" id="prefnote">Whatever you type here is what the plan is built to, so no yard is left empty beyond it.</p>
+            <p class="fine" id="prefnote">Leave setbacks blank to use estimated open spaces. Check local requirements with an architect.</p>
           </details>
         </div>
 
@@ -160,6 +178,7 @@
           <select id="pporch"><option value="yes" selected>yes</option><option value="any">any</option><option value="no">no</option></select>
           <select id="pcars"><option value="0" selected>Standard (1 car)</option><option value="1">1 car</option><option value="2">2 cars</option><option value="3">3 cars</option><option value="4">4 cars</option><option value="5">5 cars</option><option value="6">6 cars</option></select>
           <select id="pgbath"><option value="yes" selected>yes</option><option value="no">no</option></select>
+          <input type="checkbox" id="pflow">
           <select id="popenk"><option value="no" selected>no</option><option value="yes">yes</option></select>
           <select id="pbaths"></select>
           <input type="checkbox" name="omit" value="dining"><input type="checkbox" name="omit" value="drawing"><input type="checkbox" name="omit" value="lounge">
@@ -171,7 +190,7 @@
             <p class="formerr" id="formerr" role="alert" hidden></p>
             <p class="fine" id="modelstat" aria-live="polite"></p>
           </div>
-          <button class="btn primary" id="gen">Generate layouts</button>
+          <button class="btn primary" id="gen">Show my layouts</button>
         </div>
       </div>
     </section>
@@ -179,18 +198,25 @@
     <section id="s2" class="step" hidden>
       <h2>Choose a layout</h2>
       <p class="lead" id="s2sub"></p>
-      <div class="card regenform" id="regenform">
+      <details class="card regenform" id="regenform"><summary>Change rooms or generate new options</summary>
         <div class="rfhead"><h3>What you asked for</h3><span class="fine">Change anything here and redraft. Only the ground floor is redrafted.</span></div>
         <div id="gformhost"></div>
         <div class="regen-row"><button class="btn" id="regen">Regenerate layouts</button><span class="fine" id="regenhint">Not what you had in mind? Draft three new ones.</span></div>
-      </div>
+      </details>
+      <div class="planKey"><span>Living</span><span>Bedroom</span><span>Kitchen</span><span>Bath</span></div>
       <div class="grid3" id="layouts"></div>
       <div class="work">
       <section class="card editor" id="editor" hidden>
         <div class="editor-head">
           <div><h3>Adjust the layout</h3><ul class="legend" aria-label="How to edit"><li><i class="lg wall"></i>Drag a wall to resize the rooms on both sides</li><li><i class="lg door"></i>Gold dot: slide a door</li><li><i class="lg win"></i>Blue dot: slide a window</li><li><i class="lg furn"></i>Drag furniture, or click it to turn or remove it</li><li><i class="lg room"></i>Click an empty floor to change a room, split it, join it to the room beside it (L-shapes) or move it</li></ul></div>
-          <div class="editor-actions"><button class="btn" id="edfurn">Hide furniture</button><button class="btn" id="edundo" disabled>Undo</button><button class="btn" id="edreset" disabled>Reset</button></div>
+          <div class="editor-actions"><button type="button" class="btn" id="rotatePlan">Rotate view</button><button class="btn" id="edfurn">Hide furniture</button><button class="btn" id="edundo" disabled>Undo</button><button class="btn" id="edreset" disabled>Reset</button></div>
         </div>
+        <div class="roomTools">
+          <label class="mini">Find a room<select id="roomList"></select></label>
+          <button class="btn" id="roomEdit" type="button">Edit room</button>
+          <button class="btn primary" id="preview" type="button">Furnished 3D</button>
+        </div>
+        <div class="fine" id="roomInfo" role="status"></div>
         <div id="edhost" class="edhost"></div>
       </section>
       <div class="stack">
@@ -208,11 +234,11 @@
       <div class="usplit">
         <aside class="uside">
           <div class="card pair" id="pair"></div>
-          <div class="card regenform" id="uregenform">
+          <details class="card regenform" id="uregenform"><summary>Change rooms upstairs</summary>
             <div class="rfhead"><h3>What you asked for</h3><span class="fine">Change anything here and redraft. Only the first floor is redrafted; the ground floor stays.</span></div>
             <div id="uformhost"></div>
             <div class="regen-row"><button class="btn" id="uregen">Regenerate first floors</button><span class="fine" id="uregenhint">Not what you had in mind? Draft three new ones.</span></div>
-          </div>
+          </details>
         </aside>
         <div class="grid3" id="ulayouts"></div>
       </div>
@@ -220,8 +246,14 @@
       <section class="card editor" id="ueditor" hidden>
         <div class="editor-head">
           <div><h3>Adjust the first floor</h3><ul class="legend" aria-label="How to edit"><li><i class="lg wall"></i>Drag a wall to resize the rooms on both sides</li><li><i class="lg door"></i>Gold dot: slide a door</li><li><i class="lg win"></i>Blue dot: slide a window</li><li><i class="lg furn"></i>Drag furniture, or click it to turn or remove it</li><li><i class="lg room"></i>Click an empty floor to change a room, split it, join it to the room beside it (L-shapes) or move it</li><li><i class="lg stair"></i>Walls beside the stairs stop where the stairs below end, so the two floors stay joined</li></ul></div>
-          <div class="editor-actions"><button class="btn" id="uedfurn">Hide furniture</button><button class="btn" id="uedundo" disabled>Undo</button><button class="btn" id="uedreset" disabled>Reset</button></div>
+          <div class="editor-actions"><button type="button" class="btn" id="urotatePlan">Rotate view</button><button class="btn" id="uedfurn">Hide furniture</button><button class="btn" id="uedundo" disabled>Undo</button><button class="btn" id="uedreset" disabled>Reset</button></div>
         </div>
+        <div class="roomTools">
+          <label class="mini">Find a room<select id="uroomList"></select></label>
+          <button class="btn" id="uroomEdit" type="button">Edit room</button>
+          <button class="btn primary" id="upreview" type="button">Furnished 3D</button>
+        </div>
+        <div class="fine" id="uroomInfo" role="status"></div>
         <div id="uedhost" class="edhost"></div>
       </section>
       <div class="stack">
@@ -233,10 +265,17 @@
     </section>
 
     <section id="s3" class="step" hidden>
+      <div role="alert" id="designError"></div>
       <h2>Choose a design</h2>
-      <p class="lead">Here is your house from the street in six looks, drawn in 3D from your plan. Tap the one you like. Use the panel on the right to change colours and details; you will see them change straight away.</p>
+      <p class="lead">Choose a front for your plan. Compare street views and straight-on elevations, then pair your favourite with an interior.</p>
       <div class="dsplit">
         <div class="dmain">
+          <div class="design-tools">
+            <label class="mini">Preview<select id="fview"><option value="street">Street view</option><option value="front">Front elevation</option></select></label>
+            <label class="mini">Interior<select id="flook"><option value="">Match the exterior</option></select></label>
+            <label class="mini">Window detail<select id="fscreen"><option value="auto">Match the exterior</option><option value="none">Clear</option><option value="lattice">Privacy lattice</option><option value="fins">Shade fins</option><option value="rail">Juliet rails</option></select></label>
+          </div>
+          <div class="conceptLinks"><span>Style references</span><button class="btn sm" type="button" data-concept="dha">DHA</button><button class="btn sm" type="button" data-concept="bahria">Bahria</button></div>
           <div class="grid3" id="styles"></div>
           <div class="card pair" id="pair3" hidden></div>
         </div>
@@ -247,8 +286,9 @@
         <div class="swrow"><span class="swlabel">Compound wall and gate</span>
           <label class="mini">Wall type<select id="swallstyle"><option value="plain">Plain plaster</option><option value="brick">Brick</option><option value="bars">Iron railings on a low wall</option><option value="none">No wall</option></select></label>
           <label class="mini">Height<select id="swallh"><option value="3">3 ft</option><option value="4.5" selected>4.5 ft</option><option value="6">6 ft</option><option value="8">8 ft</option></select></label>
+          <label class="mini">Gate finish<select id="sgatefinish"><option value="auto">Automatic</option><option value="bars">Vertical bars</option><option value="bronze">Bronze lattice</option><option value="timber">Timber slats</option><option value="iron">Banded iron</option></select></label>
           <label class="mini">Gate<select id="sgate"><option value="slide">Slides sideways</option><option value="swing">Opens like a door</option></select></label>
-          <label class="mini">Car in the porch<select id="scar"><option value="ferrari">Show a car</option><option value="none">No car</option></select></label>
+          <label class="mini">Walkthrough car (approx.)<select id="scar"><option value="auto">Auto · fit my plot</option><option value="alto">Small hatchback · Alto size</option><option value="lc300">SUV · Land Cruiser size</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
           <label class="mini">Car colour<select id="scarc"><option value="white">White</option><option value="silver">Silver</option><option value="black">Black</option><option value="graphite">Graphite</option><option value="maroon">Maroon</option><option value="navy">Navy</option><option value="red">Red</option></select></label>
         </div>
         <div class="swrow"><span class="swlabel">Compound wall colour</span><div class="sw" id="swwallc" role="radiogroup" aria-label="Compound wall colour"></div></div>
@@ -256,9 +296,10 @@
       <div class="card colors" id="facade">
         <div class="swrow"><span class="swlabel">Doors and shutters</span><div class="sw" id="swacc" role="radiogroup" aria-label="Accent colour"></div></div>
         <div class="swrow"><span class="swlabel">Front of the house</span>
-          <label class="mini">Front design<select id="ffront"><option value="auto">Suited to the style</option><option value="frame">Entrance frame</option><option value="tower">Feature wall</option><option value="bands">Floating slabs</option><option value="gen">A new variation</option><option value="plain">Plain</option></select></label>
+          <label class="mini">Front design<select id="ffront"><option value="auto">Suited to the style</option><option value="portal">Deep portal</option><option value="brick">Brick tower</option><option value="frame">Entrance frame</option><option value="tower">Feature wall</option><option value="bands">Floating slabs</option><option value="gen">A new variation</option><option value="plain">Plain</option></select></label>
           <button class="btn sm" id="fnew" type="button">Another front</button>
-          <label class="mini">Roof<select id="froof"><option value="flat">Flat, with a low wall round it</option><option value="hip">Sloping, with tiles</option></select></label>
+          <label class="mini">Mumty on flat roofs with stairs<select id="fmumty"><option value="auto">Match the house</option><option value="slats">Timber screen</option><option value="stone">Stepped stone</option><option value="plain">Exposed tank</option></select></label>
+          <label class="mini">Roof<select id="froof"><option value="auto">Automatic</option><option value="flat">Flat, with a low wall round it</option><option value="hip">Sloping, with tiles</option></select></label>
           <label class="mini">Window shape<select id="fwin"><option value="standard">Normal</option><option value="tall">Tall and narrow</option><option value="wide">Wide</option></select></label>
           <label class="mini">Window shutters<select id="fshut"><option value="0">No shutters</option><option value="1">Wooden shutters</option></select></label>
           <label class="mini">Front wall finish<select id="fclad"><option value="none">Plain paint</option><option value="stone">Stone at the bottom</option><option value="brick">Brick</option><option value="slats">Wooden slats</option></select></label>
@@ -275,12 +316,26 @@
       </div>
         </aside>
       </div>
-      <div class="nav"><button class="btn" data-go="2" id="s3back">Back</button><button class="btn" id="dl">Download plan sheet (PNG)</button><button class="btn primary" id="to4" disabled>Enter 3D walkthrough</button></div>
+      <div class="nav"><button class="btn" data-go="2" id="s3back">Back</button><div class="designJump"><span id="designChoice" aria-live="polite">Select a design</span>
+        <select id="jumpDesign" aria-label="Jump to a design setting">
+          <option value="">Customize…</option><option value="selected">Selected house</option>
+          <option value="fview">View &amp; interior</option><option value="ffront">Front &amp; roof</option>
+          <option value="colors">Paint &amp; gate</option><option value="scar">Car &amp; colour</option>
+          <option value="fporch">Porch &amp; balcony</option><option value="finsp">Match a photo</option>
+        </select></div><button class="btn" id="dl">Save PNG</button><button class="btn primary" id="to4" disabled>Walk inside</button></div>
     </section>
   </main>
 
+  <dialog id="concept">
+    <div class="conceptLinks"><strong id="conceptName"></strong><button type="button" id="closeConcept" class="btn sm">Close</button></div>
+    <p class="fine">AI style study of a sample home. Your own layout appears in the 3D preview.</p>
+    <img id="conceptPhoto" alt="Sample front elevation, street view, lounge and kitchen" width="1254" height="1254">
+    <button class="btn primary" type="button" id="useConcept">Use this style</button>
+  </dialog>
   <div id="viewer" hidden>
     <div id="vhost"></div>
+    <button class="btn sm" id="restoreTools" hidden>Show controls</button>
+    <div id="walkpad" hidden aria-label="Drag to walk"><span></span></div>
     <div class="hud top-left"><div class="room" id="hudroom">-</div><div class="hint" id="hudhint"></div></div>
     <div class="hud top-right">
       <label class="sel">View
@@ -297,11 +352,15 @@
       <label class="sel" id="vcutl" hidden>Show
         <select id="vcut" aria-label="Floors shown"><option value="all">Whole house</option><option value="ground">Ground floor</option><option value="first">First floor</option></select>
       </label>
+      <button class="btn sm" type="button" id="viewtools" aria-expanded="false">Tools</button>
+      <label class="sel" id="roomjump">Visit<select id="visit" aria-label="Visit a room"></select></label>
+      <button class="btn sm" type="button" id="fullscreen">Full screen</button>
       <button class="btn sm" id="vfloor" hidden>Go upstairs</button>
       <button class="btn sm" id="vdoors">Open all doors</button>
       <button class="btn sm" id="vcolors" aria-expanded="false">Colours</button>
       <button class="btn sm" id="vroof">Hide roof</button>
       <button class="btn sm" id="vreset">Reset</button>
+      <button class="btn sm" id="hideTools">Hide controls</button>
       <button class="btn sm" id="vback">Exit</button>
     </div>
     <div class="tourcard" id="tourcard" hidden aria-live="polite">
@@ -314,6 +373,7 @@
       <button class="btn sm go" id="vtour" type="button">Start tour</button>
       <button class="btn sm" id="vmusic" type="button" aria-pressed="true" hidden>Music on</button>
       <button class="btn sm" id="vdoll" type="button">Dollhouse</button>
+      <button class="btn sm" id="morelooks" type="button" aria-expanded="false">Style &amp; light</button>
       <div class="seg" id="vlooks" role="radiogroup" aria-label="Interior style"></div>
       <label class="tod"><span id="vtimename">Midday</span>
         <input type="range" id="vtime" min="0" max="100" value="36" aria-label="Time of day, from morning to night"></label>
@@ -331,8 +391,9 @@
       </div>
       <div class="swrow"><span class="swlabel">Compound wall colour</span><div class="sw" id="vswwc"></div></div>
       <div class="swrow">
-        <label class="mini">Car in the porch<select id="vcar"><option value="ferrari">Show a car</option><option value="none">No car</option></select></label>
+        <label class="mini">Car (approx. body and size)<select id="vcar"><option value="auto">Auto · fit my plot</option><option value="alto">Small hatchback · Alto size</option><option value="lc300">SUV · Land Cruiser size</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
         <label class="mini">Car colour<select id="vcarc"><option value="white">White</option><option value="silver">Silver</option><option value="black">Black</option><option value="graphite">Graphite</option><option value="maroon">Maroon</option><option value="navy">Navy</option><option value="red">Red</option></select></label></div>
+      <div class="swrow"><label class="mini wide">Eye height <output id="eyeValue">165 cm</output><input type="range" id="veye" min="135" max="190" step="1" value="165"></label></div>
       <div class="swrow"><label class="mini wide">How wide you see<input type="range" id="vfov" min="70" max="115" value="95"></label></div>
     </div>
   </div>

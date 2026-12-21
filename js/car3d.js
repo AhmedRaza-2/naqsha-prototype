@@ -16,6 +16,7 @@ export const CARS = {
   // popular models: the closest body in the kit, at the real length, width and height of the car
   lc300: { file: 'suv', l: 16.4, w: 6.5, h: 6.3 },
   corolla: { file: 'sedan', l: 15.2, w: 5.85, h: 4.7 },
+  alto: { file: 'hatchback-sports', l: 11.2, w: 4.9, h: 4.9 },
   cultus: { file: 'hatchback-sports', l: 11.8, w: 4.85, h: 5.1 },
   swift: { file: 'hatchback-sports', l: 12.6, w: 5.7, h: 4.9 },
   // a sports car from the three.js examples (Ferrari 458 Italia by vicent091036, CC-BY 4.0, see assets/cars/License.txt): its own paint, real size

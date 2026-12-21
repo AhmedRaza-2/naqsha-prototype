@@ -3,6 +3,7 @@
 // and turned to face the way the plan says. Every piece is repainted in the colours of the interior look (interior.js),
 // beds and sofas are dressed (a throw, cushions), and rugs are woven from a drawn pattern.
 import * as THREE from 'three';
+import { dressMaterial } from './surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOOKS, rugCanvas } from './interior.js';
 
@@ -58,22 +59,24 @@ function applyPaint(e) {
 }
 function repaint(mat, k) {
   const key = `${mat.name}|${k}`;
-  if (!painted.has(key)) { const e = { m: mat.clone(), name: mat.name, k, base: mat.color.clone() }; applyPaint(e); painted.set(key, e); }
+  if (!painted.has(key)) { const e = { m: mat.clone(), name: mat.name, k, base: mat.color.clone() }; applyPaint(e); if (/^(carpet|wood)/.test(e.name)) dressMaterial(e.m, e.name); painted.set(key, e); }
   return painted.get(key).m;
 }
 
 // materials for the things made here and in decor.js (throws, cushions, curtains, frames ...): one per role, recoloured when the look changes
 const ROLE = {
+  sofa: l => l.fabric.sofa, armchair: l => l.fabric.armchair,
   throw: (l) => l.throw, cushion0: (l) => l.cushion[0], cushion1: (l) => l.cushion[1], cushion2: (l) => l.cushion[2], curtain: (l) => l.curtain, rod: (l) => l.rod,
   linen: (l) => l.linen, metal: (l) => l.metal, counter: (l) => l.counter, pot: (l) => l.plantPot, frame: (l) => l.art.frame, wood: (l) => l.wood, woodDark: (l) => l.woodDark,
   plate: () => '#f7f5f0', glassware: () => '#dfeaee', leaf: () => '#4d8a3a', fruit: () => '#d98a3a', shade: (l) => l.lampShade,
 };
-const SOFT = new Set(['throw', 'cushion0', 'cushion1', 'cushion2', 'curtain', 'linen']);
+const SOFT = new Set(['sofa', 'armchair', 'throw', 'cushion0', 'cushion1', 'cushion2', 'curtain', 'linen']);
 const roles = new Map();
 export function roleMat(role) {
   if (!roles.has(role)) {
     const metal = role === 'rod' || role === 'metal';
     const m = new THREE.MeshStandardMaterial({ color: ROLE[role](look), roughness: SOFT.has(role) ? 0.95 : metal ? 0.4 : role === 'plate' || role === 'counter' ? 0.3 : 0.7, metalness: metal ? 0.55 : 0, envMapIntensity: metal ? 0.9 : 0.35 });
+    if (SOFT.has(role) || role.startsWith('wood')) dressMaterial(m, role);
     if (role === 'glassware') { m.transparent = true; m.opacity = 0.5; m.roughness = 0.05; }
     if (role === 'shade') { m.emissive = new THREE.Color(look.lampShade).multiplyScalar(0.9); m.emissiveIntensity = lampGlow; }
     m.userData.env0 = m.envMapIntensity;
@@ -125,6 +128,41 @@ function fabricTop(obj, test) {
   return Number.isFinite(top) ? top : null;
 }
 /** A made bed (a throw across the foot, two cushions against the pillows) and a sofa with cushions: the things that make a room look lived in. */
+function upholstered(w,h,d,r = 0.14) {
+  // Round the edges in local feet, preserving the flat seams between cushions.
+  const g = new THREE.BoxGeometry(w,h,d,8,8,8);
+  const p = g.attributes.position, n = g.attributes.normal;
+  const v = new THREE.Vector3(), core = new THREE.Vector3();
+  const limit = new THREE.Vector3(w/2-r,h/2-r,d/2-r);
+  const low = limit.clone().negate();
+  for (let i=0;i<p.count;i++) {
+    v.fromBufferAttribute(p,i);
+    core.copy(v).clamp(low,limit);
+    v.sub(core).normalize();
+    n.setXYZ(i,v.x,v.y,v.z);
+    core.addScaledVector(v,r);
+    p.setXYZ(i,core.x,core.y,core.z);
+  }
+  return g;
+}
+function seating(holder,it) {
+  const { w,d } = it;
+  const seats = it.k === 'armchair' ? 1 : it.k === 'sofa2' ? 2 : 3;
+  const m = roleMat(seats === 1 ? 'armchair' : 'sofa');
+  const arm = seats === 1 ? 0.39 : 0.48;
+  const width = (w-2*arm)/seats;
+  holder.add(soft(upholstered(w-0.28,0.22,d-0.28,0.06),roleMat('woodDark'),0,0.12,0));
+  holder.add(soft(upholstered(w,0.61,d),m,0,0.52,0));
+  for (const sign of [-1,1]) holder.add(soft(upholstered(arm,1.2,d,0.17),m,sign*(w-arm)/2,1.33,0));
+  for (let i=0;i<seats;i++) {
+    const x = (i-(seats-1)/2)*width;
+    holder.add(soft(upholstered(width-0.018,0.54,d-0.45,0.2),m,x,1.08,0.23));
+    holder.add(soft(upholstered(width-0.018,1.88,0.69,0.24),m,x,1.83,-d/2+0.47,-0.12));
+  }
+  if (seats > 1) for (const sd of [-1,1]) {
+    holder.add(soft(upholstered(1.13,1.08,0.43,0.2),roleMat(sd<0?'cushion0':'cushion1'),sd*(w/2-1.14),1.84,-0.24,-0.31,sd*0.24,sd*0.16));
+  }
+}
 function dress(holder, it, obj) {
   const { w, d } = it;
   if (/^bed/.test(it.k)) {
@@ -133,12 +171,8 @@ function dress(holder, it, obj) {
     const tw = w + 0.12, td = d * 0.24, tz = d * 0.27;
     holder.add(soft(new THREE.BoxGeometry(tw, 0.09, td), roleMat('throw'), 0, top + 0.05, tz));
     for (const sd of [-1, 1]) holder.add(soft(new THREE.BoxGeometry(0.07, 0.75, td), roleMat('throw'), sd * (tw / 2), top - 0.3, tz));       // it hangs over the sides
-    if (it.k !== 'bedSingle') for (const [sd, role] of [[-1, 'cushion0'], [1, 'cushion1']]) holder.add(soft(new THREE.BoxGeometry(1.45, 1, 0.34), roleMat(role), sd * w * 0.2, top + 0.55, -d * 0.5 + 2.15, -0.42, sd * 0.08, 0));
-    else holder.add(soft(new THREE.BoxGeometry(1.3, 0.9, 0.32), roleMat('cushion0'), 0, top + 0.5, -d * 0.5 + 2.05, -0.42, 0, 0));
-  } else if (it.k === 'sofa3' || it.k === 'sofa2') {
-    const seat = fabricTop(obj, (x, z) => z > d * 0.2 && Math.abs(x) < w * 0.3) ?? it.h * 0.46;
-    const xs = it.k === 'sofa3' ? [[-1, 'cushion0'], [1, 'cushion1'], [0.42, 'cushion2']] : [[-1, 'cushion0'], [1, 'cushion2']];
-    for (const [sd, role] of xs) holder.add(soft(new THREE.BoxGeometry(1.15, 1.05, 0.32), roleMat(role), sd * (w / 2 - 1.45), seat + 0.52, -d * 0.04, -0.28, 0, 0));
+    if (it.k !== 'bedSingle') for (const [sd, role] of [[-1, 'cushion0'], [1, 'cushion1']]) holder.add(soft(upholstered(1.45, 1, 0.34), roleMat(role), sd * w * 0.2, top + 0.55, -d * 0.5 + 2.15, -0.42, sd * 0.08, 0));
+    else holder.add(soft(upholstered(1.3, 0.9, 0.32), roleMat('cushion0'), 0, top + 0.5, -d * 0.5 + 2.05, -0.42, 0, 0));
   }
 }
 
@@ -157,9 +191,34 @@ function weave(it, reg) {
  *  reg: { rugs: [] } collects what a change of look must redraw (see restyle). */
 export async function addFurniture(parent, items, reg = null) {
   const alt = {};
+  // One transparent instanced pass per floor anchors furniture under diffuse indoor lighting.
+  const grounded = items.filter(it => !it.deco && !it.soft && it.y < 0.15 && it.k !== 'rug' && it.k !== 'mat');
+  if (grounded.length) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const fade = ctx.createRadialGradient(32,32,0,32,32,32);
+    fade.addColorStop(0,'rgba(30,19,9,0.45)');
+    fade.addColorStop(0.62,'rgba(30,19,9,0.25)');
+    fade.addColorStop(1,'rgba(30,19,9,0)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0,0,64,64);
+    const m = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent:true, depthWrite:false });
+    const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),m,grounded.length);
+    const stamp = new THREE.Object3D();
+    grounded.forEach((it,i) => {
+      stamp.rotation.set(-Math.PI/2,0,0);
+      stamp.position.set(it.x,0.058,it.z);
+      stamp.scale.set((it.fz ? it.w : it.d)*1.36,(it.fz ? it.d : it.w)*1.36,1);
+      stamp.updateMatrix();
+      shadows.setMatrixAt(i,stamp.matrix);
+    });
+    parent.add(shadows);
+  }
   await Promise.all(items.map(async (it) => {
     const holder = new THREE.Group();
-    if (it.k === 'rug') holder.add(weave(it, reg));
+    if (it.k === 'sofa3' || it.k === 'sofa2' || it.k === 'armchair') seating(holder,it);
+    else if (it.k === 'rug') holder.add(weave(it, reg));
     else {
       let f = MODEL[it.k];
       if (!f) return;

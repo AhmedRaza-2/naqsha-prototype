@@ -38,7 +38,7 @@ export function buildDecor(L, pieces, look) {
   }
 
   // ---- pictures on the wall behind a sofa, a bed or a sideboard (never across a window or a door)
-  let seed = 0;
+  let seed = 0, clockPlaced = false;
   const ART = { sofa3: [[1.9, 2.4], [1.9, 2.4]], sofa2: [[2.8, 2.1]], bedKing: [[3.4, 1.9]], bedQueen: [[3, 1.8]], bedSingle: [[2, 1.5]], sideboard: [[2.4, 1.8]] };
   for (const it of pieces) {
     const set = ART[it.k], r = set && mains.find((q) => q.id === it.room);
@@ -52,6 +52,30 @@ export function buildDecor(L, pieces, look) {
     const beyond = o === 'h' ? roomAt(mid, wc - dir * 0.5) : roomAt(wc - dir * 0.5, mid);
     const face = wc + dir * ((beyond ? 0.2 : 0.42) + 0.03);                                   // the wall's inside face (an outside wall is thicker)
     const cy = /^bed/.test(it.k) ? 5.3 : it.k === 'sideboard' ? 5.5 : 5.7;
+    if (!clockPlaced && (it.k === 'sofa2' || it.k === 'sideboard')) {
+      const dial = document.createElement('canvas');
+      dial.width = dial.height = 256;
+      const ctx = dial.getContext('2d');
+      ctx.translate(128,128);
+      ctx.fillStyle='#b89257'; ctx.fillRect(-128,-128,256,256);
+      ctx.fillStyle='#faf6ed'; ctx.beginPath(); ctx.arc(0,0,118,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#2d302d';
+      for(let i=0;i<60;i++) {
+        ctx.fillRect(-1.5,-110,3,i%5 ? 4 : 16);
+        ctx.rotate(Math.PI/30);
+      }
+      const now = new Date();
+      for (const [angle,len,w] of [[(now.getHours()+now.getMinutes()/60)*Math.PI/6,60,8],[now.getMinutes()*Math.PI/30,90,5]]) {
+        ctx.save(); ctx.rotate(angle); ctx.fillRect(-w/2,-len,w,len+10); ctx.restore();
+      }
+      const map = new THREE.CanvasTexture(dial);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const ry = o === 'h' ? (dir > 0 ? 0 : Math.PI) : dir*Math.PI/2;
+      const offset = face + dir*0.08;
+      add(new THREE.CircleGeometry(0.93,48),new THREE.MeshStandardMaterial({map}),o==='h'?mid:offset,6.1,o==='h'?offset:mid,0,ry);
+      clockPlaced=true;
+      continue;
+    }
     let s = mid - total / 2;
     for (const [aw, ah] of set) {
       const tex = new THREE.CanvasTexture(artCanvas(look, aw, ah, ++seed)); tex.colorSpace = THREE.SRGBColorSpace;

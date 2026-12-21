@@ -1,11 +1,12 @@
 // Turns a model-drafted plan (rows of rooms or a slicing tree) into the layout object the planner (2D plan, rule check,
 // 3D walkthrough) uses.
-import { OPEN, MARLA_SQFT, toRects, outsideDoors } from './bands.js';
+import { reviewPlan } from './planning.js';
+import { check as rowCheck, OPEN, MARLA_SQFT, toRects, outsideDoors } from './bands.js';
 import { toRects as treeRects, check as treeCheck } from './tree.js';
 import { finalize, ruleFor, turningStair } from './layout.js';
 import { furnish, applyOverrides } from './furniture.js';
 import { tidyRects } from './tidy.js';
-import { balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
+import { proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
 import { draftPlans, sampleDrafts, knowsStyles, knowsStoreys } from './model.js';
 
 const KNOWN = new Set(['drawing', 'lobby', 'lounge', 'dining', 'kitchen', 'bed', 'master', 'stairs', 'passage', 'store', 'dress', 'servant', 'study', 'prayer', 'other']);
@@ -40,8 +41,24 @@ const OK_TEXT = {
   'stairs on the ground floor': 'The ground floor has stairs for the first floor.',
 };
 
-/** One drafted plan -> planner layout object, with doors and windows from the planner's own finalize(). */
-export function planToLayout(item, index) {
+function sharedEdge(a, b) {
+  if (Math.abs(a.x + a.w - b.x) < 0.02 || Math.abs(b.x + b.w - a.x) < 0.02)
+    return Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
+  if (Math.abs(a.y + a.d - b.y) < 0.02 || Math.abs(b.y + b.d - a.y) < 0.02)
+    return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  return 0;
+}
+
+function connectedRooms({ rects }, kitchen, living) {
+  const adjacent = (type, targets, min) => rects.some(a => a.t === type &&
+    rects.some(b => targets.includes(b.t) && sharedEdge(a, b) >= min));
+  const combined = !rects.some(r => r.t === 'dining') && rects.some(r => r.t === 'lounge' && r.w * r.d >= 200);
+  return (!kitchen || adjacent('kitchen', ['lounge', 'dining'], 4))
+    && (!living || combined || adjacent('dining', ['lounge'], 5));
+}
+
+// [FLOW 11] Final plan -> the object used by the 2D drawing, rule check list, editor and 3D walkthrough.
+export function planToLayout(item, index, preview = false) {
   const { plan } = item;
   const { w: W, d: D } = plan.plot;
   const rects0 = item.rects || (plan.tree ? treeRects(plan) : toRects(plan));
@@ -69,21 +86,17 @@ export function planToLayout(item, index) {
       name = r.t === 'lounge' ? (plan.floor ? 'Family Lounge' : hasDining ? 'TV Lounge' : 'Lounge & Dining') : NAMES[r.t];
       id = seenType[r.t] === 1 ? r.t : `${r.t}${seenType[r.t]}`;                // unique ids: doors and links refer to them
     }
-    const room = { id, type, name, x: r.x, z: r.y, w: r.w, d: r.d };
+    const room = { id, type, name, rectIndex: r.i, x: r.x, z: r.y, w: r.w, d: r.d };
     if (type === 'bed') room.band = Math.abs(r.y - y0) < 0.01 ? 'front' : 'back';
     rooms.push(room);
     byRect.set(r.i, room);
   }
   // an L-shaped room (joined in the editor): the extra part is the same room as its neighbour, with no wall between
   for (const r of mains.filter((m) => m.join)) {
-    const sh = (a, b) => { const e = 0.02;
-      if (Math.abs(a.x + a.w - b.x) < e || Math.abs(b.x + b.w - a.x) < e) return Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
-      if (Math.abs(a.y + a.d - b.y) < e || Math.abs(b.y + b.d - a.y) < e) return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-      return 0; };
-    const host = mains.filter((m) => !m.join && m.t === r.join && byRect.get(m.i)).map((m) => [m, sh(r, m)]).filter(([, v]) => v >= 3).sort((a, b) => b[1] - a[1])[0];
+    const host = mains.filter((m) => !m.join && m.t === r.join && byRect.get(m.i)).map((m) => [m, sharedEdge(r, m)]).filter(([, v]) => v >= 3).sort((a, b) => b[1] - a[1])[0];
     if (!host) continue;
     const H = byRect.get(host[0].i);
-    const room = { id: `${H.id}_x${r.i}`, type: H.type, name: H.name, annex: H.id, x: r.x, z: r.y, w: r.w, d: r.d };
+    const room = { id: `${H.id}_x${r.i}`, type: H.type, name: H.name, rectIndex: r.i, annex: H.id, x: r.x, z: r.y, w: r.w, d: r.d };
     rooms.push(room);
     byRect.set(r.i, room);
   }
@@ -130,6 +143,9 @@ export function planToLayout(item, index) {
   finalize(L);                                                  // doors, windows and links for the 2D plan and the 3D walkthrough
   // the planner's own checker does not know light wells; show the checker the model was trained against instead
   L.checks = item.checks.map((c) => ({ level: c.level === 'ok' ? 'ok' : 'warn', title: TITLE[c.name] || c.name, detail: c.level === 'ok' ? OK_TEXT[c.name] || '' : `Not met${c.detail ? `: ${c.detail}` : ''}.` }));
+  L.review = reviewPlan(L);
+  if (preview) return L;
+  L.checks.push(...L.review.checks);
   L.score = L.checks.filter((c) => c.level === 'ok').length;
   L.covered = mains.reduce((s, r) => s + r.w * r.d, 0);
   L.furniture = applyOverrides(furnish(L), L, plan.furnPos);    // furniture for the plan and the walkthrough, with the user's own moves
@@ -148,8 +164,11 @@ export function familiesFor(plot, beds) {
   return fams;
 }
 
+// [FLOW 7] Planner: turns the preferences into a model request, picks the layout families that fit this plot,
+// and sets the filters and room fixes applied to every draft.
 export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
-  const { porch = 'any', cars = 0, family = 'any', setbacks = null, entrance = 'auto', stairs = 'auto', omit = [], lawn = 'yes', upDrawing, guestBath = 'yes', ...request } = prefs;
+  const { priority='balanced', porch = 'any', cars = 0, family = 'any', setbacks = null, entrance = 'auto', stairs = 'auto', omit = [], lawn = 'yes', upDrawing, guestBath = 'yes', openKitchen = false, openLiving = false, ...request } = prefs;
+  request.baths=Math.min(request.baths??request.beds+1,request.beds+(guestBath==='no'||omit.includes('drawing')?0:1));
   const marla = (plot.w * plot.d) / MARLA_SQFT;
   // the visitor's own front / back / side open space (only the ones they filled in), judged by the rule checker instead of the standard
   if (setbacks && Object.keys(setbacks).length) request.rule = Object.fromEntries(Object.entries(setbacks).filter(([, v]) => Number.isFinite(v)));
@@ -180,10 +199,14 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   let strictStairs = request.storeys === 2 && !request.floor;
   const run = (extra = {}) => draftPlans({ w: inner.w, d: inner.d, ...request }, {
     n: (opts.n ?? 12) + (wantPorch === null ? 0 : 6), top: 3, temperature: opts.temperature ?? 0.8, exclude: opts.exclude, onStatus, styles, keep,
+    prefer: it => {
+      const draft = planToLayout({...it,plan:{...it.plan,priority,openKitchen,openLiving}},0,true);
+      return draft.review.rank + (connectedRooms(it,openKitchen,openLiving)?12:0);
+    },
     embed: request.floor ? null : (p) => {
       let q = rsh ? applyReshape(p, plot.w, plot.d, rsh, own) : p;
       q = standardStairs(q, strictStairs);
-      q = varyBaths(q, plot.w);                                       // washrooms of different shapes, not all one box
+      q = proportionBaths(q);                                       // washrooms of different shapes, not all one box
       if (sepStairs) q = { ...q, sepStairs: true };
       for (const t of omit) q = dropRoom(q, t);                      // rooms the visitor chose to leave out (dining, drawing room ...)
       if (guestBath === 'no') q = dropGuestBath(q);                  // no washroom in the drawing room
@@ -204,6 +227,18 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     strictStairs = false;
     items = await run({ n: 10 });
   }
+  // Check again after wall refinement. Compare the finished door graph before furnishing.
+  for (const it of items) {
+    it.plan=proportionBaths({...it.plan,openLiving,openKitchen,priority});
+    it.rects=(it.plan.tree?treeRects:toRects)(it.plan);
+    it.checks=(it.plan.tree?treeCheck:rowCheck)(it.plan,it.plan.beds);
+    const draft=planToLayout(it,0,true);
+    it.review=draft.review;
+    it.fit=it.review.rank+(openLiving && draft.openLiving?12:0)+(openKitchen && draft.openKitchen?12:0);
+  }
+  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.cramped && !it.review.through.length);
+
+  items.sort((a,b)=>b.score-a.score || b.fit-a.fit);
   const res = items.map((it, i) => Object.assign(planToLayout(it, i), it.style ? { tag: FAMILY[it.style] || 'Naqsha model', family: it.style } : {}));
   if (sepNote) res.note = sepNote;
   return res;
@@ -246,20 +281,12 @@ export function supportShare(upperRects, groundRects) {
 /** How far the first floor's outline is from the ground floor's, in sq ft: rooms standing outside the ground floor's built outline plus
  *  built ground-floor area the first floor (rooms or terrace) does not cover. 0 means the outer walls are the same. */
 export function outlineGap(upperRects, groundRects) {
-  const cells = (rs, keep) => {
-    const set = new Set();
-    for (const r of rs) {
-      if (r.parent !== undefined || r.t === 'bath' || !keep(r)) continue;
-      for (let x = Math.round(r.x * 2); x < Math.round((r.x + r.w) * 2); x++) for (let y = Math.round(r.y * 2); y < Math.round((r.y + r.d) * 2); y++) set.add(x + ',' + y);
-    }
-    return set;
-  };
-  const G = cells(groundRects, (r) => !OPEN.has(r.t));
-  const rooms = cells(upperRects, (r) => !OPEN.has(r.t)), all = cells(upperRects, (r) => !OPEN.has(r.t) || r.t === 'terrace');
-  let out = 0, miss = 0;
-  for (const c of rooms) if (!G.has(c)) out++;
-  for (const c of G) if (!all.has(c)) miss++;
-  return (out + miss) / 4;
+  // Room partitions do not overlap. Rectangle intersections give the same
+  // half-foot grid result without allocating a set of strings per cell.
+  const built = supportArea(upperRects,groundRects);
+  const all = upperRects.map(r=>r.t==='terrace'?{...r,t:'deck'}:r);
+  const below = supportArea(groundRects,all);
+  return Math.max(0,built.tot-built.sup)+Math.max(0,below.tot-below.sup);
 }
 
 /** Share (0-1) of the first floor's washroom area that stands over a washroom of the ground floor: stacked wet areas share one plumbing stack. */
@@ -335,7 +362,7 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
   const { w, d } = ground.plot;
   const mode = prefs.terrace || 'both';
   const itemKey = (it) => JSON.stringify(it.plan.tree);
-  const request = { w, d, beds: prefs.beds, baths: prefs.baths, floor: fb, ...(ground.plan.rule ? { rule: ground.plan.rule } : {}) };
+  const request = { w, d, beds: prefs.beds, baths: prefs.beds, floor: fb, ...(ground.plan.rule ? { rule: ground.plan.rule } : {}) };
   // A ground floor with a proper turning stair (7 ft wide) is drafted over as a 4 ft wide stair inside that room, the width the model has seen often
   // (it hardly ever draws a first floor round a 7 ft stair); the draft's stair then grows to the stair room (growUpperStairs), into the room beside it.
   const R = fb.up, proper = R.w < R.d && R.w >= 5.5 && turningStair(R);
@@ -375,15 +402,14 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
     embed: variant === 'without' || scale !== 1 || prefs.upDrawing || proper
       ? (p) => { let q = proper ? growUpperStairs(p, R) : p; q = variant === 'without' ? dropTerrace(q) : scaleTerrace(q, scale); if (prefs.upDrawing) { const a = upperDrawing(q, 'terrace'); q = a !== q && !treeCheck(a, prefs.beds).some((c) => c.level === 'err') ? a : upperDrawing(q); } return q; } : null,
     hang: (rects) => { const a = supportArea(rects, groundRects); return a.tot - a.sup; },        // rooms are then pulled back over the ground floor
-    prefer: (it) => stairsOpenOnLounge(it, R),                                                    // the stairs open onto the lounge or the terrace, not into a bedroom
+    prefer: it => planToLayout(it,0,true).review.rank + (stairsOpenOnLounge(it,R)?15:0) + 5*stackShare(it.rects,ground.rects),                                                    // the stairs open onto the lounge or the terrace, not into a bedroom
   });
   // a first floor must stand on the ground floor: rooms hanging over a yard or a car porch are not drawn if an alternative exists
   let needLounge = false;                                          // first floors whose stairs open onto the lounge or the terrace come first (a turning stair has both its doors at one end of the room)
-  const ladder = async (variant, want, more = variant === 'without' ? 0 : opts.quick ? 1 : 3) => {
+  const ladder = async (variant, want, more = variant === 'without' || opts.quick ? 0 : 3) => {
     let items = [];
     for (let round = 0; round < 1 + more; round++) {
-      if (round > 0 && opts.quick && items.length) break;             // the houses are pre-drafted: one more round only when nothing was found
-      if (round > 0) await draw(opts.quick ? 24 : 30);                // big upper floors are drafted validly only now and then: sample more
+      if (round > 0) await draw(30);                // big upper floors are drafted validly only now and then: sample more
       for (const lounge of proper && round === 0 ? [true, false] : [false]) {      // those with the lounge first, then (from the same drafts) any
         needLounge = lounge;
         for (const lvl of variant === 'without' ? [0.999, 0.9, 0.8] : [0.999, 0.97, 0.88, 0.8]) {       // the walls stand on the ground floor's walls: no room over the yard first; a room over the car porch (up to a fifth of the floor) only when nothing else fits
@@ -399,7 +425,7 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
     needLounge = false;
     return items;
   };
-  await draw(Math.max(opts.n ?? 12, mode === 'both' ? 16 : 0));
+  await draw(opts.quick ? 9 : Math.max(opts.n ?? 12, mode === 'both' ? 16 : 0));
   let items, note = '';
   if (mode === 'both') {
     const b = await ladder('without', 2);
@@ -430,13 +456,16 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
       cur = { ...cur, plan: p, rects, checks, grid: undefined };
     };
     attempt(refitBox(it.plan, fb.box));
-    attempt(varyBaths(cur.plan, 1));                                   // washrooms of different shapes, when that breaks no rule
+    attempt(proportionBaths(cur.plan));                                   // washrooms of different shapes, when that breaks no rule
     for (const t of prefs.upOmit || []) attempt(dropRoom(cur.plan, t));
     if (annexOv) { const p = addPorchRoom(cur.plan, ground.rects.find((r) => r.t === 'porch')); if (p) attempt(p); }       // a room over the car porch
     { const p = dropLoungeBath(cur.plan);                               // no common washroom in the family lounge upstairs
       if (p !== cur.plan) { const rects = treeRects(p), checks = treeCheck(p, prefs.beds); if (!checks.some((c) => c.level === 'err')) cur = { ...cur, plan: p, rects, checks, grid: undefined }; } }       // rooms that are not offered (store, study) are left out upstairs too, when the plan still passes without them
     return cur;
   });
+  for (const it of items) it.review=planToLayout(it,0,true).review;
+  items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.through.length);
+
   const out = items.map((it, i) => {
     const L = Object.assign(planToLayout(it, i), { terrace: Math.round(terraceArea(it.rects)) });
     const share = stackShare(it.rects, ground.rects);              // shown as a rule line, so the visitor sees how well the plumbing lines up

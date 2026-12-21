@@ -1,6 +1,7 @@
 // The time of day: one number from 0 (early morning) through noon and sunset to 1 (night) sets where the sun stands, the
 // colour of its light and of the sky, how much the rooms are lit by daylight, and how brightly the lamps shine.
 import * as THREE from 'three';
+import { daylight } from './surfaces.js';
 import { setLampGlow } from './furn3d.js';
 
 // t, sun height (deg), sun colour, sun strength, sky top, sky at the horizon, light from the sky / from the ground and its strength,
@@ -63,6 +64,12 @@ export function createAmbience(renderer) {
       for (const off of [-512, 0, 512]) { const rg = g.createRadialGradient(u + off, y, 2, u + off, y, 150); rg.addColorStop(0, `rgba(255,236,200,${a})`); rg.addColorStop(0.25, `rgba(255,170,100,${a * 0.55})`); rg.addColorStop(1, 'rgba(255,150,90,0)'); g.fillStyle = rg; g.fillRect(0, 0, 512, 150); }
     }
     if (night > 0.05) for (const [x, y, r, a] of stars) { g.fillStyle = `rgba(255,255,255,${a * night})`; g.fillRect(x, y, r, r); }
+    const skyPhoto = daylight();
+    if (skyPhoto && t < 0.78) {
+      g.globalAlpha = Math.max(0, Math.min(1, (0.78-t)*6, t*7));
+      g.drawImage(skyPhoto.image,0,0,512,256);
+      g.globalAlpha = 1;
+    }
     // a new texture each time: the renderer keeps the sky it made from the old one
     const old = tex;
     tex = new THREE.CanvasTexture(sky); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;

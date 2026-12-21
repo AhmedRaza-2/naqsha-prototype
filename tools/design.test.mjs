@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { finalize, ruleFor } from '../js/layout.js';
+import { parseRequest } from '../js/nlp.js';
+import { STYLES } from '../js/styles.js';
+import { LOOKS } from '../js/interior.js';
+
+function ground(openLiving, depth = 14) {
+  return finalize({
+    plan: { openLiving }, B: { x: 3, z: 12, w: 34, d: depth }, rule: ruleFor(40, 60),
+    rooms: [
+      { id: 'lounge', type: 'lounge', x: 3, z: 12, w: 20, d: depth },
+      { id: 'dining', type: 'dining', x: 23, z: 12, w: 14, d: depth },
+    ],
+  });
+}
+
+test('open living joins a shared wall while keeping the normal doorway option', () => {
+  const open = ground(true);
+  const span = open.openings.find(o => o.join);
+  assert.equal(span.w, 14);
+  assert.equal(span.c, 23);
+  assert.equal(span.to, 'lounge');
+  assert.equal(ground(false).openings.find(o => o.to === 'lounge').w, 6);
+  assert.ok(!ground(true, 4).openings.some(o => o.join));
+});
+
+test('regional prompts select a matching facade and interior', () => {
+  for (const [text, id, look] of [['DHA Islamabad', 'dha', 'indus'], ['Bahria house', 'bahria', 'atelier'], ['modern Pakistani', 'lahore', 'indus'], ['Arab villa', 'gulf', 'majlis'], ['European house', 'paris', 'atelier']]) {
+    const request = parseRequest(text + ' with open plan living and open kitchen');
+    assert.equal(request.style, id);
+    assert.equal(request.openLiving, true);
+    assert.equal(request.openKitchen, true);
+    assert.equal(STYLES[id].look, look);
+    assert.ok(LOOKS[look]);
+  }
+});
+
+import { reviewPlan } from '../js/planning.js';
+import { proportionBaths } from '../js/plantweak.js';
+
+test('a bedroom must not be the only path to another room', () => {
+  const rooms=['lobby','bed','bed'].map((type,i)=>({type,id:String(i),name:type,w:12,d:13,x:0,z:i*13}));
+  const openings=[{room:'0',w:3},{room:'0',to:'1',w:3},{room:'1',to:'2',w:3}];
+  const L={rooms,openings,B:{x:0,z:0,w:12,d:39}};
+  assert.deepEqual(reviewPlan(L).through.map(r=>r.id),['2']);
+  openings.push({room:'0',to:'2',w:3});
+  assert.equal(reviewPlan(L).through.length,0);
+  rooms[2].att={w:5,d:8};
+  rooms[2].d=9;
+  assert.ok(reviewPlan(L).cramped);
+  openings.pop();
+  openings.pop();
+  assert.equal(reviewPlan(L).missed.length,1);
+});
+
+test('washrooms stay out of the lounge and leave space for beds',()=>{
+  const plan={plot:{w:24,d:12},baths:2,tree:{k:'V',sizes:[12],kids:['bed','lounge'].map(t=>({k:'room',t,bath:[7,9,'L']}))}};
+  const p=proportionBaths(plan);
+  const [w,d]=p.tree.kids[0].bath;
+  assert.ok(w*d<=36);
+  assert.equal(p.tree.kids[1].bath,undefined);
+  assert.equal(p.baths,1);
+  assert.equal(plan.baths,2);
+});
+
+test('two neighbouring bedrooms get individual doors off the lounge',()=>{
+  const L=finalize({plan:{},B:{x:0,z:0,w:24,d:24},rule:ruleFor(24,24),rooms:[
+    {id:'lounge',type:'lounge',x:0,z:0,w:24,d:12},
+    {id:'a',type:'bed',x:0,z:12,w:12,d:12},
+    {id:'b',type:'bed',x:12,z:12,w:12,d:12},
+  ]});
+  for(const id of ['a','b']) assert.ok(L.openings.some(o=>o.room===id && o.to==='lounge'));
+  assert.equal(reviewPlan(L).missed.length,0);
+});

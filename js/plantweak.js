@@ -654,6 +654,26 @@ export function refitBox(plan, box) {
  * the shape is chosen from the room's own proportions (a long room takes a narrow washroom along its wall; a squarish one
  * a squarer washroom) and, so that neighbours differ, rotated through the candidates by the washroom's place in the plan.
  */
+export function proportionBaths(plan) {
+  const p = clone(plan);
+  for(const {node,t,w,d} of rooms(p)) {
+    if(!node.bath) continue;
+    if(!['master','bed','drawing'].includes(t)) {
+      delete node.bath;
+      if(p.baths!=null) p.baths--;
+      continue;
+    }
+    const guest=t==='drawing';
+    const target=Math.min(guest?26:40,w*d*(guest?0.19:0.25));
+    // Reserve the longest usable strip for the bed and wardrobe.
+    const candidates=guest?[[4,6],[3.5,5],[3.5,4.5]]:[[5,8],[5,7],[4.5,7],[4,7],[4,6],[3.5,6],[3.5,5]];
+    const fit=candidates.filter(([a,b])=>a<=w-3 && b<=d-2 && a*b<=target)
+      .sort(([a,b],[c,e])=>Number(w-c>=7 || d-e>=8)-Number(w-a>=7 || d-b>=8))[0];
+    if(fit) node.bath=[...fit,node.bath[2]];
+  }
+  return p;
+}
+
 export function varyBaths(plan, salt = 0) {
   if (!plan.tree) return plan;
   const list = rooms(plan).filter((r) => r.node.bath);

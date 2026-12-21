@@ -34,6 +34,20 @@ export const LOOKS = {
     lampShade: '#f6e3bd', plantPot: '#2e1f16',
   },
 };
+// Coordinate fabrics, rugs, artwork and finishes while retaining the furniture layout.
+function palette(base, id, name, wall, wood, sofa, cushion, floorLiving) {
+  const src = LOOKS[base];
+  LOOKS[id] = {
+    ...src, id, name, wall, wood, floorLiving, cushion, throw: cushion[0],
+    fabric: { ...src.fabric, sofa, armchair: cushion[1], chair: cushion[2] },
+    rug: { ...src.rug, base: cushion[2], a: cushion[0], b: cushion[1] },
+    art: { ...src.art, inks: [...cushion, sofa], frame: wood },
+  };
+}
+palette('luxury', 'majlis', 'Majlis', '#f6ebd8', '#68432c', '#84402f', ['#754032', '#b78946', '#ecdaba'], 'marble-warm');
+palette('luxury', 'indus', 'Indus', '#faf3e8', '#503327', '#265453', ['#293e60', '#b35a37', '#e2c99d'], 'marble');
+palette('scandi', 'atelier', 'Atelier', '#f6f4ee', '#af865f', '#778477', ['#364e45', '#c99564', '#e3ded3'], 'oak');
+
 export const LOOK_IDS = Object.keys(LOOKS);
 
 /** The look that suits a facade style until the visitor picks one. */

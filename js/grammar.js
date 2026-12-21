@@ -19,7 +19,7 @@ const MIN_PART = 1;                                                // feet left 
 const EPS = 0.011;
 // words of the vocabulary that are not rooms: the request line's own words, focus and family names, the washroom marker
 const HEADER = new Set(['PLOT', 'FLOOR', 'BOX', 'UP', 'BEDS', 'BATHS', 'FOCUS', 'STOREYS', 'STYLE', 'SRC', 'H', 'V', 'L', 'R', 'x', 'rest', 'balanced', 'bedrooms', 'rows', 'compact', 'corridor', 'wing', 'world', 'pk']);
-const BATH_HOST = new Set(['bed', 'master', 'drawing', 'lounge']);
+const BATH_HOST = new Set(['bed', 'master', 'drawing']);
 // the least a room can be (its shorter side, ft): the guide never writes one into a strip of open space
 const MIN_SIDE = { bed: 7, master: 8, drawing: 7, lounge: 7, kitchen: 5, dining: 6, stairs: 3, bath: 3.5 };
 const UPPER_NOT = new Set(['drawing', 'porch', 'garage', 'lawn', 'courtyard']);      // rooms that belong on the ground floor (bands.js)
@@ -130,7 +130,7 @@ export class Guide {
         if (this.req.up ? (t === id.stairs || UPPER_NOT.has(this.tt.name[t])) : t === id.terrace) return false;      // a first floor has its stairs only over the stairs below, and no ground-floor rooms; a terrace is a first-floor thing
         if ((t === id.bed || t === id.master) && this.req.beds != null && this.beds >= this.req.beds) return false;
         if (t === id.stairs && this.stairs >= 1) return false;
-        if (t === id.bath && this.req.baths != null && this.baths >= this.req.baths) return false;
+        if (t === id.bath) return false; // Only attached rooms have a defined, private access wall.
         const side = MIN_SIDE[this.tt.name[t]];
         if (side && Math.min(r.w, r.d) < side) return false;         // too thin for this room
         const fits = Math.min(r.w, r.d) >= 7;                        // a missing room is only asked for where a room can go, never in an open strip
@@ -140,15 +140,15 @@ export class Guide {
       case 'leaf': {
         const L = this.leaf, q = this.req;
         if (L.stage === 0) {
-          const host = BATH_HOST.has(L.t) && L.w - 1 >= 3.5 && L.d - 2 >= 3.5 && !(this.req.up && L.t === 'drawing'), left = q.baths != null ? q.baths - this.baths : 0;
+          const host = BATH_HOST.has(L.t) && L.w - 1 >= 3.5 && L.d - 2 >= 3.5 && (L.t !== 'drawing' || (!q.up && q.baths>q.beds)), left = q.baths != null ? q.baths - this.baths : 0;
           const must = host && (L.t === 'bed' || L.t === 'master') && q.baths != null && !this.hurry && left > Math.max(0, (q.beds ?? 0) - this.beds);     // a bedroom must take one when more washrooms are left than bedrooms to come
           if (t === id[']']) return !must;
           return t === id['+'] && host && !this.hurry && (q.baths == null || left > 0);
         }
         if (L.stage === 1) return t === id.bath;
-        if (L.stage === 2) return val[t] >= 3 && val[t] <= L.w - 1 + 1e-6;
+        if (L.stage === 2) return val[t] >= 3.5 && val[t] <= Math.min(6,L.w - 3) + 1e-6;
         if (L.stage === 3) return t === id.x;
-        if (L.stage === 4) return val[t] >= 3 && val[t] <= L.d - 2 + 1e-6;
+        if (L.stage === 4) return val[t] >= 4 && val[t] <= Math.min(8,L.d - 2) + 1e-6;
         if (L.stage === 5) return t === id.L || t === id.R;
         return t === id[']'];
       }

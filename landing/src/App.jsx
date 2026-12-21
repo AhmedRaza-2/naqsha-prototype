@@ -12,7 +12,7 @@ import Footer from './components/Footer.jsx';
 export default function App() {
   const { reduced: reduce } = useMotion();
   useEffect(() => {
-    if (reduce) return undefined;
+    if (reduce || window.matchMedia('(pointer: coarse)').matches) return undefined;
     startLenis();
     return stopLenis;
   }, [reduce]);

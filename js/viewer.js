@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildScene, prepareRenderer, SITE_DEFAULT, STOREY, H, EYE, disposeScene } from './scene.js';
+import { lightweight } from './surfaces.js';
 import { createAmbience } from './ambience.js';
 
 const R = 0.42;                                                  // the visitor's radius (ft)
@@ -52,14 +53,18 @@ export function makePerson({ kurta = '#7fa6c8', shalwar = '#ece7da', skin = '#c5
 export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}, siteIn = {}, opts = {}) {
   const { w: W, d: D } = L.plot;
   const { B } = L;
+  // On shallow front setbacks the gate and door are barely a pace apart.
+  let eye = EYE, sway = 0;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const entryZ = B.z < 8 ? -5 : 2.5;
   let site = { ...SITE_DEFAULT, ...siteIn };
   let curColors = { ...colors };
 
-  const renderer = prepareRenderer(new THREE.WebGLRenderer({ antialias: true }));
-  let pxRatio = Math.min(devicePixelRatio, 2);
+  const renderer = prepareRenderer(new THREE.WebGLRenderer({ antialias: !lightweight, powerPreference: 'high-performance' }));
+  let pxRatio = Math.min(devicePixelRatio, lightweight ? 1.25 : 1.5);
   renderer.setPixelRatio(pxRatio);
   renderer.shadowMap.autoUpdate = false;                          // the shadows are redrawn only when something that casts one moves (the sun, a door, the visitor): the biggest saving per frame
-  let shadowDirty = true;
+  let shadowDirty = true, dirty = true;
   const amb = createAmbience(renderer);
   let look = opts.look || null, time = opts.time ?? 0.36, light = { fill: 0.5, night: 0, glow: 0.12 };
   host.appendChild(renderer.domElement);
@@ -69,7 +74,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   // everything that depends on the built scene is rebuilt together when the site (boundary wall, floors ...) changes
   let S, scene, roofG, colliders, upperColliders, roofColliders, stairs, doors, pool = [], person, lastFloorLevel = 0;
-  const state = { mode: 'walk', yaw: Math.PI, pitch: 0, pos: new THREE.Vector3(0, EYE, 2.5), hs: 0, keys: new Set(), floor: 0, cutaway: 'all', fov: 95, phase: 0, speed: 0, inS: false, lastH: 0 };
+  const state = { mode: 'walk', yaw: Math.PI, pitch: 0, pos: new THREE.Vector3(0, EYE, 2.5), hs: 0, keys: new Set(), floor: 0, cutaway: 'all', fov: 82, phase: 0, speed: 0, inS: false, lastH: 0 };
   let start = 0;
 
   let planning = false;                                                  // while the tour is planned every door counts as open (the visitor opens each as it comes near)
@@ -84,7 +89,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function bind(newS, keepPos) {
     if (S) { scene.remove(person); disposeScene(S.scene); }
     S = newS; scene = S.scene; roofG = S.roofG; colliders = S.colliders; upperColliders = S.upperColliders; roofColliders = S.roofColliders; stairs = S.stairs; doors = S.doors;
-    pool = Array.from({ length: 8 }, () => { const p = new THREE.PointLight('#ffe9c8', 30, 26, 2); scene.add(p); return p; });
+    pool = Array.from({ length: lightweight ? 4 : 6 }, () => { const p = new THREE.PointLight('#ffe9c8', 30, 26, 2); scene.add(p); return p; });
     amb.forget(); applyTime();
     person ||= makePerson();
     scene.add(person);
@@ -98,7 +103,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       }
       return S.gateX;
     })();
-    if (!keepPos) { state.pos.set(start, EYE, 2.5); state.floor = 0; state.hs = 0; state.onRoofDeck = false; state.yaw = Math.PI; state.pitch = 0; }
+    if (!keepPos) { state.pos.set(start, EYE, entryZ); state.floor = 0; state.hs = 0; state.onRoofDeck = false; state.yaw = Math.PI; state.pitch = 0; }
     applyCutaway();
     hooks.onCars?.(S.carsInfo);
     if (/[?&]debug3d/.test(location.search)) window.__walk = { camera, orbit, setMode: (m) => setMode(m), move: (a, b) => move(a, b), onRoof: () => onRoof(), roofColliders, carsInfo: S.carsInfo, tour, planPath: (...a) => planPath(...a), level: () => level(), state, colliders, upperColliders, R, stairs, doors, STOREY, roomAt: (x, z) => roomAt(x, z), rooms: L.rooms, upRooms: U ? U.rooms : null, mainDoor: L.openings.find((o) => o.main), openings: L.openings, B, gateX: S.gateX, gateLo: S.gateLo, gateHi: S.gateHi, start };   // for tests
@@ -132,9 +137,45 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   const FIRST_PERSON = new Set(['walk']);
   const MOVING = new Set(['walk', 'follow', 'tour']);
   const ORBIT = ['orbit', 'top', 'street', 'showcase', 'doll'];
+  // Anchor room links to the plan and only reproject them on rendered frames.
+  const pins = [];
+  for (const [floor,plan] of [L,U].entries()) {
+    if (!plan) continue;
+    for (const r of plan.rooms) {
+      if (r.parent || r.annex || ['stairs','passage','lobby'].includes(r.type)) continue;
+      const button = document.createElement('button');
+      button.type='button';
+      button.className='roomPin';
+      button.textContent=r.name;
+      button.hidden=true;
+      button.onclick=()=> {
+        if (!visit(floor,r.id)) button.textContent='No clear space';
+      };
+      host.appendChild(button);
+      pins.push({floor,button,anchor:new THREE.Vector3(r.x+r.w/2,floor*STOREY+4,r.z+r.d/2)});
+    }
+  }
+  const point = new THREE.Vector3();
+  function updatePins() {
+    const floor = U && state.cutaway!=='ground' ? 1 : 0;
+    const placed = [];
+    for (const pin of pins) {
+      const b=pin.button;
+      b.hidden=true;
+      if (pin.floor!==floor || roofG.visible || !['doll','top'].includes(state.mode)) continue;
+      point.copy(pin.anchor).project(camera);
+      const x=(point.x+1)*host.clientWidth/2, y=(1-point.y)*host.clientHeight/2;
+      const half=Math.min(62,10+pin.button.textContent.length*3.4);
+      if (Math.abs(point.z)>1 || x<half || x>host.clientWidth-half || y<40 || y>host.clientHeight-45) continue;
+      if (placed.some(p=>Math.abs(p.x-x)<p.half+half && Math.abs(p.y-y)<32)) continue;
+      placed.push({x,y,half});
+      b.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-50%)';
+      b.hidden=false;
+    }
+  }
   function applyCutaway() {
     const c = state.cutaway, orbiting = !MOVING.has(state.mode);
-    const hideRoof = orbiting;
+    const hideRoof = orbiting && (c === 'ground' || !['street', 'showcase'].includes(state.mode));
     roofG.visible = !hideRoof;
     S.storeyG[1] && (S.storeyG[1].visible = !(orbiting && c === 'ground'));
     S.facadeUpper.visible = !(orbiting && c === 'ground');
@@ -143,6 +184,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   }
   const dist = Math.max(W, D);
   function setMode(mode) {
+    releasePad();
     state.mode = mode;
     const orb = ORBIT.includes(mode);
     orbit.enabled = orb;
@@ -152,13 +194,14 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     orbit.minPolarAngle = 0; orbit.maxPolarAngle = Math.PI / 2 - 0.02;
     if (orb) {
       const cx = W / 2, cz = D / 2, top = (U ? STOREY + H : H);
-      if (mode === 'top') { camera.position.set(cx, dist * 1.5, cz + 0.01); orbit.target.set(cx, 0, cz); orbit.maxPolarAngle = 0.25; }
-      else if (mode === 'street') { camera.position.set(cx + dist * 0.35, top * 0.7, -Math.max(48, dist * 0.8)); orbit.target.set(cx, top * 0.4, B.z); }
+      if (mode === 'top') { camera.position.set(cx, Math.max(dist * 1.65,W*1.2/camera.aspect)+top, cz + 0.01); orbit.target.set(cx, 0, cz); orbit.maxPolarAngle = 0.25; }
+      else if (mode === 'street') { camera.position.set(cx + dist * 0.35, top * 0.7, -Math.max(48, dist * 0.8,W*1.12/camera.aspect)); orbit.target.set(cx, top * 0.4, B.z); }
       else if (mode === 'doll') { const p = dollPose(); camera.position.copy(p.pos); orbit.target.copy(p.target); }
       else if (mode === 'showcase') { camera.position.set(cx + dist * 0.9, dist * 0.55, cz - dist * 0.9); orbit.target.set(cx, 3, cz); }
       else { camera.position.set(cx + dist * 0.35, dist * 0.95, -D * 0.35); orbit.target.set(cx, 0, cz); }
       orbit.update();
     }
+    if (orb) { camera.fov = camera.aspect < 0.8 ? 58 : 42; camera.updateProjectionMatrix(); }
     if (mode === 'walk') { camera.fov = vfov(); camera.updateProjectionMatrix(); }
     person.visible = mode === 'follow';
     if (mode !== 'tour') tour.on = false;
@@ -168,10 +211,14 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     hooks.onMode?.(mode, roofG.visible);
   }
   /** The dollhouse view: from above and in front, the roof off, every room in sight. */
-  function dollPose() { const cx = W / 2, cz = B.z + B.d / 2, k = Math.max(B.w, B.d * 0.9) + (U ? 8 : 0); return { pos: new THREE.Vector3(cx + k * 0.22, k * 1.08 + 12, cz - k * 0.62), target: new THREE.Vector3(cx, U && state.cutaway !== 'ground' ? STOREY : 0, cz + 1) }; }
+  function dollPose() {
+    const cx=W/2, cz=B.z+B.d/2, h=U && state.cutaway!=='ground' ? STOREY : 0;
+    const k=Math.max(B.w,B.d*0.96,(B.w+0.25*B.d)*0.75/camera.aspect);
+    return { pos:new THREE.Vector3(cx+k*0.2,h+k*1.32+9,cz-k*0.6), target:new THREE.Vector3(cx,h+4,cz) };
+  }
   function setRoof(v) { roofG.visible = v; shadowDirty = true; }
-  function setCutaway(c) { state.cutaway = c; applyCutaway(); shadowDirty = true; hooks.onMode?.(state.mode, roofG.visible); }
-  function resetWalk() { state.floor = 0; state.hs = 0; state.inS = false; state.onRoofDeck = false; state.pos.set(start, EYE, 2.5); state.yaw = Math.PI; state.pitch = 0; hooks.onFloor?.(0); if (ORBIT.includes(state.mode) || state.mode === 'rise') setMode('walk'); }
+  function setCutaway(c) { state.cutaway = c; if (state.mode==='doll') return setMode('doll'); applyCutaway(); shadowDirty = true; hooks.onMode?.(state.mode, roofG.visible); }
+  function resetWalk() { state.floor = 0; state.hs = 0; state.inS = false; state.onRoofDeck = false; state.pos.set(start, EYE, entryZ); state.yaw = Math.PI; state.pitch = 0; hooks.onFloor?.(0); if (ORBIT.includes(state.mode) || state.mode === 'rise') setMode('walk'); }
   /** Climb to the first floor (or come back down): the visitor appears just beyond the door of the stairs. */
   function setFloor(f) {
     if (!U) return;
@@ -184,8 +231,35 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   }
   // state.fov is how wide the visitor sees side to side (degrees), like a person's eyes (about 95: natural, no tunnel); the camera's
   // own angle is the vertical one, worked out for the window's shape so a tall or narrow window does not crop the sides
+  // Choose a free vantage point near a corner, facing through the room.
+  function visit(floor,id) {
+    const lay = floor ? U : L;
+    const r = lay?.rooms.find(q => q.id === id);
+    if (!r) return false;
+    const cx = r.x+r.w/2, cz = r.z+r.d/2;
+    let best;
+    for (let i=0;i<=10;i++) for (let j=0;j<=10;j++) {
+      const x = r.x+1+(r.w-2)*i/10, z = r.z+1+(r.d-2)*j/10;
+      if (blocked(x,z,0.52,floor) || inStairs(x,z)) continue;
+      if (r.att && x>=r.att.x && x<=r.att.x+r.att.w && z>=r.att.z && z<=r.att.z+r.att.d) continue;
+      const score = Math.hypot(x-cx,z-cz);
+      if (!best || score > best.score) best={x,z,score};
+    }
+    if (!best) return false;
+    if (tour.on) stopTour();
+    state.floor=floor;
+    state.hs=floor*STOREY;
+    state.inS=state.onRoofDeck=false;
+    state.pos.set(best.x,eye+state.hs,best.z);
+    state.yaw=Math.atan2(best.x-cx,best.z-cz);
+    state.pitch=-0.16;
+    state.glide=0;
+    setMode('walk');
+    hooks.onFloor?.(floor);
+    return true;
+  }
   function setFov(v) { state.fov = Math.max(70, Math.min(115, v)); }                 // the loop eases the camera towards it
-  const vfov = () => Math.max(40, Math.min(88, 2 * Math.atan(Math.tan((state.fov * Math.PI) / 360) / Math.max(0.3, camera.aspect)) * 180 / Math.PI));
+  const vfov = () => camera.aspect < 1 ? 62+(state.fov-70)*0.55 : Math.max(40, Math.min(83, 2 * Math.atan(Math.tan((state.fov * Math.PI) / 360) / Math.max(0.3, camera.aspect)) * 180 / Math.PI));
 
   // ---------- doors ----------
   const hint = () => (state.inS ? (state.lastH > STOREY / 2 ? 1 : 0) : state.floor);   // on a turning stair, the floor at its foot is the one the visitor came from
@@ -236,6 +310,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     for (const it of want) {
       if (taken.has(key(it.r))) continue;
       const p = free.shift(); if (!p) break;
+      dirty = true;
       p.userData.key = key(it.r); taken.add(p.userData.key);
       p.position.set(it.r.x + it.r.w / 2, lvl * STOREY + 8.4, it.r.z + it.r.d / 2);
     }
@@ -244,15 +319,46 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   // ---------- input ----------
   let drag = null;
+  const pad = document.getElementById('walkpad');
+  let padId = null, forward = 0, sideways = 0;
+  function releasePad() {
+    padId = null;
+    forward = sideways = 0;
+    if (pad) pad.firstElementChild.style.transform = '';
+  }
+  function steer(e) {
+    if (padId !== e.pointerId) return;
+    const rect = pad.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width/2, y = e.clientY - rect.top - rect.height/2;
+    const distance = Math.hypot(x,y);
+    const limit = rect.width * 0.32;
+    const factor = distance < 5 ? 0 : 1 / Math.max(limit, distance);
+    forward = -y * factor;
+    sideways = x * factor;
+    pad.firstElementChild.style.transform = `translate(${sideways*limit}px,${-forward*limit}px)`;
+  }
+  if (pad) {
+    pad.onpointerdown = e => {
+      if (padId !== null) return;
+      padId = e.pointerId;
+      pad.setPointerCapture(padId);
+      steer(e);
+    };
+    pad.onpointermove = steer;
+    pad.onlostpointercapture = pad.onpointercancel = pad.onpointerup = releasePad;
+  }
+  const stopInput = () => { state.keys.clear(); drag = null; releasePad(); };
+  window.addEventListener('blur',stopInput);
   const el = renderer.domElement;
-  const onDown = (e) => { if (MOVING.has(state.mode) && state.mode !== 'tour') { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; el.setPointerCapture?.(e.pointerId); } };
+  const onDown = (e) => { if (MOVING.has(state.mode) && state.mode !== 'tour') { drag = { id:e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; el.setPointerCapture?.(e.pointerId); } };
   const onMove = (e) => {
-    if (!drag) return;
+    if (!drag || drag.id !== e.pointerId) return;
     state.yaw -= (e.clientX - drag.x) * 0.0045;
-    state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch - (e.clientY - drag.y) * 0.0045));
+    state.pitch = Math.max(-1.53, Math.min(1.53, state.pitch - (e.clientY - drag.y) * 0.0045));
     drag = { ...drag, x: e.clientX, y: e.clientY };
   };
   const onUp = (e) => {
+    if (drag?.id !== e.pointerId) return;
     if (drag && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5 && MOVING.has(state.mode)) clickDoor(e);   // a click, not a drag
     drag = null;
   };
@@ -445,6 +551,11 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   function resize() {
     const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    dirty = true;
+    const budget = lightweight ? 850000 : 2100000;
+    const ratio = Math.min(pxRatio, Math.sqrt(budget / (w * h)));
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     camera.aspect = w / h;
     if (state.mode === 'walk') camera.fov = vfov();                   // the same side-to-side view in any window shape
@@ -456,6 +567,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   let raf, last = performance.now(), lastRoom = '', lightT = 0, lastNear = null, lastNearKey = '', fps = 60, slowT = 0;
   const head = new THREE.Vector3();
+  const previous = new THREE.Matrix4(), projection = new THREE.Matrix4();
   function loop(now) {
     raf = requestAnimationFrame(loop);
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -463,11 +575,13 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     if (state.mode === 'walk' && Math.abs(camera.fov - vfov()) > 0.02) { camera.fov += (vfov() - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }       // smooth zoom
     for (const d of doors) {                                       // doors swing and slide
       if (Math.abs(d.t - d.target) > 0.001) {
+        shadowDirty = true;
         d.t += (d.target - d.t) * Math.min(1, dt * 7);
         if (Math.abs(d.t - d.target) < 0.004) d.t = d.target;
         if (d.kind === 'swing') d.pivot.rotation.y = d.open * d.t; else d.slide.position[d.axis] = d.travel * d.t;
       }
     }
+    const prevX = state.pos.x, prevZ = state.pos.z;
     if (state.mode === 'rise') { /* flown below */ }
     else if (MOVING.has(state.mode)) {
       const k = state.keys;
@@ -496,7 +610,9 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         state.yaw += turn * 1.8 * dt;
         fwd = ((k.has('w') || k.has('arrowup')) ? 1 : 0) - ((k.has('s') || k.has('arrowdown')) ? 1 : 0);
         str = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
-        sp = 7 * run * dt;
+        fwd += forward;
+        str += sideways;
+        sp = 7 * run * dt / Math.max(1,Math.hypot(fwd,str));
         const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw), rx = Math.cos(state.yaw), rz = -Math.sin(state.yaw);
         let g = 0;
         if (state.glide) { g = Math.sign(state.glide) * Math.min(Math.abs(state.glide), Math.max(0.05, Math.abs(state.glide) * dt * 8)); state.glide -= g; if (Math.abs(state.glide) < 0.01) state.glide = 0; }
@@ -505,15 +621,23 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         state.hs += (h - state.hs) * Math.min(1, dt * 12);
         state.speed = (fwd || str) ? 7 * run : 0;
       }
-      state.pos.y = EYE + state.hs;
+      const travel = Math.hypot(state.pos.x-prevX,state.pos.z-prevZ);
+      const targetSway = reducedMotion ? 0 : Math.min(1,travel/Math.max(0.01,dt*5));
+      sway += (targetSway-sway)*Math.min(1,dt*10);
+      if (sway < 0.001) sway = 0;
+      state.pos.y = eye + state.hs;
       // the person: feet on the floor, walking cycle while moving
       person.position.set(state.pos.x, state.hs, state.pos.z);
       person.rotation.y = state.yaw + Math.PI;
-      state.phase += dt * state.speed * 1.7;
+      state.phase += travel * 1.38;
       person.walk(state.phase, Math.min(1, state.speed / 6));
       if (state.mode === 'rise') { /* the camera is flown below */ }
       else if (state.mode === 'walk' || state.mode === 'tour') {
         camera.position.copy(state.pos);
+        camera.position.y += 0.045*sway*Math.sin(state.phase*2);
+        const step = 0.032*sway*Math.sin(state.phase);
+        camera.position.x += step*Math.cos(state.yaw);
+        camera.position.z -= step*Math.sin(state.yaw);
         camera.rotation.set(state.pitch, state.yaw, 0);
       } else {                                                     // third person: behind and above the visitor, pulled in by walls
         head.set(state.pos.x, state.hs + 4.6, state.pos.z);
@@ -544,25 +668,33 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       if (rise.t >= 1) setMode('doll');
     }
     // shadows: redrawn while a door is moving, while the visitor is shown walking, or after the sun, a look or the roof changed
-    if (shadowDirty || state.mode === 'follow' || doors.some((d) => Math.abs(d.t - d.target) > 0.001)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
+    camera.updateMatrix();
+    const moving = !previous.equals(camera.matrix) || !projection.equals(camera.projectionMatrix);
+    if (!dirty && !moving && !shadowDirty && state.mode !== 'tour' && !(state.mode === 'follow' && state.speed)) return;
+    previous.copy(camera.matrix);
+    projection.copy(camera.projectionMatrix);
+    dirty = false;
+    if (shadowDirty || state.mode === 'follow') { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
     // a slow machine: draw fewer pixels first, then a smaller shadow map
     fps += ((1 / Math.max(dt, 0.001)) - fps) * 0.05;
-    if ((slowT = fps < 27 ? slowT + dt : 0) > 3) {
+    if ((slowT = fps < 32 ? slowT + dt : 0) > 1.2) {
       slowT = 0;
-      if (pxRatio > 1) { pxRatio = Math.max(1, pxRatio - 0.5); renderer.setPixelRatio(pxRatio); resize(); }
-      else if (S.sun.shadow.mapSize.x > 2048) { S.sun.shadow.mapSize.set(2048, 2048); S.sun.shadow.map?.dispose(); S.sun.shadow.map = null; shadowDirty = true; }
+      if (pxRatio > 0.75) { pxRatio = Math.max(0.75, Math.min(renderer.getPixelRatio(), pxRatio) - 0.25); resize(); }
+      else if (S.sun.shadow.mapSize.x > 1024) { S.sun.shadow.mapSize.set(1024, 1024); S.sun.shadow.map?.dispose(); S.sun.shadow.map = null; shadowDirty = true; }
     }
     renderer.render(scene, camera);
+    updatePins();
   }
   build(false);
   setMode('walk');
   raf = requestAnimationFrame(loop);
 
   return {
+    visit, setEye(cm) { eye = cm / 30.48; dirty = true; },
     setMode, setRoof, resetWalk, setFloor, setCutaway, setFov, startTour, stopTour, setTime, setLook,
     get time() { return time; }, get look() { return look; },
-    setColors: (c) => { curColors = { ...curColors, ...c }; S.setColors(c); },
-    setFloors: (f) => { site = { ...site, ...(f.living ? { floorLiving: f.living } : {}), ...(f.bed ? { floorBed: f.bed } : {}) }; S.setFloors(f); },
+    setColors: (c) => { curColors = { ...curColors, ...c }; S.setColors(c); dirty = true; },
+    setFloors: (f) => { site = { ...site, ...(f.living ? { floorLiving: f.living } : {}), ...(f.bed ? { floorBed: f.bed } : {}) }; S.setFloors(f); dirty = true; },
     setSite: (s) => { site = { ...site, ...s }; build(true); },                       // a new boundary wall, gate or car: the scene is rebuilt
     toggleNearestDoor: () => { const d = nearestDoor(); if (d) toggleDoor(d); return d; },
     setAllDoors,
@@ -575,7 +707,11 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     get touring() { return tour.on; },
     dispose() {
       cancelAnimationFrame(raf); ro.disconnect();
+      window.removeEventListener('blur',stopInput);
+      stopInput();
+      if (pad) pad.onpointerdown = pad.onpointermove = pad.onlostpointercapture = pad.onpointercancel = pad.onpointerup = null;
       window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('pointerup', onUp);
+      pins.forEach(p=>p.button.remove());
       amb.dispose(); orbit.dispose(); disposeScene(scene); renderer.dispose(); renderer.domElement.remove();
     },
   };

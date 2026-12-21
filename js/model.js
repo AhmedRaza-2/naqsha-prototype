@@ -94,6 +94,7 @@ async function load() {
 }
 
 // ---------------------------------------------------------------- tokenizer (same rules as ml/layoutlm.py)
+// Tokenizer: each word / number / bracket becomes one integer id (must match ml/layoutlm.py).
 function encode(text) {
   const spaced = text.replace(/(?<=\d)x(?=\d)/g, ' X ');
   return (spaced.match(/\d+(?:\.\d+)?|[A-Za-z]+|[:|+\n\[\]]/g) || []).map((t) => stoi.get(t === 'X' ? 'x' : t));
@@ -119,6 +120,7 @@ function decode(ids) {
 
 const fmt = (v) => String(v);
 
+// [FLOW 8] Build the prompt the model was trained on, e.g. "PLOT 35x65 BEDS 3 BATHS 4 FOCUS balanced STYLE rows".
 /** The request text the model was trained on. Models trained before washroom/focus support only know PLOT and BEDS. */
 function requestText({ w, d, beds, baths, focus, storeys, floor }, style) {
   let t = `PLOT ${fmt(w)}x${fmt(d)}`;
@@ -179,6 +181,7 @@ export const decoding = { guided: true, trace: null };       // trace: an array 
 let tokTable = null;
 const TOP_P = 0.97;                                                 // nucleus sampling: the unlikely tail of the distribution is never drawn
 
+// [FLOW 9] DEEP LEARNING INFERENCE. The model writes each plan one token at a time.
 async function sampleBatch(rows, temperature, maxNew, expected, rect, req, progress) {
   const { ort } = await load();
   const B = rows.length;
@@ -207,6 +210,7 @@ async function sampleBatch(rows, temperature, maxNew, expected, rect, req, progr
   sampleStats.drafts += B;
   for (let s = 0; s < maxNew && pos < vocab.max_len - 1; s++) {
     progress(Math.min(0.99, s / expected));
+    // Run the transformer once: it returns a score (logit) for every word in the vocabulary.
     const logits = await step(cur, pos);
     const next = new Array(B);
     const left = Math.min(maxNew - s, vocab.max_len - 1 - pos);
@@ -214,6 +218,8 @@ async function sampleBatch(rows, temperature, maxNew, expected, rect, req, progr
       const row = logits.subarray(b * V, (b + 1) * V), G = guides[b];
       if (done[b]) { next[b] = vocab.eos; continue; }
       G.hurry = left <= G.minLeft() + 6;                             // running out of room: finish what is open
+      // The grammar guide (js/grammar.js) removes tokens that would break the plan;
+      // softmax with temperature turns the remaining scores into probabilities.
       // the model's probabilities over the tokens the guide allows
       let mx = -Infinity, any = false, best = -1, bestAll = -Infinity;
       for (let i = 0; i < V; i++) { if (row[i] > bestAll) { bestAll = row[i]; best = i; } if (G.allows(i)) { any = true; if (row[i] > mx) mx = row[i]; } }
@@ -221,6 +227,7 @@ async function sampleBatch(rows, temperature, maxNew, expected, rect, req, progr
       else if (!G.allows(best)) { sampleStats.steered++; G.steerFrom = best; }
       let sum = 0, n = 0;
       for (let i = 0; i < V; i++) { if (G.allows(i)) { p[i] = Math.exp((row[i] - mx) / temperature); sum += p[i]; order[n++] = i; } else p[i] = 0; }
+      // Then one token is drawn at random from that set and fed back in on the next loop.
       // nucleus: the most likely tokens that together carry TOP_P of the probability
       const idx = Array.from(order.subarray(0, n)).sort((a, c) => p[c] - p[a]);
       let acc = 0, keep = 0;
@@ -268,6 +275,8 @@ export function cramped(rects) {
   return c;
 }
 
+// [FLOW 10] No deep learning from here: parse each draft, score it with the rule checker, drop broken ones,
+// repair near misses, pick 3 different layouts, then grow rooms toward real sizes.
 export async function draftPlans(request, { n = 12, top = 3, temperature = 0.8, exclude = new Set(), onStatus, styles = [null], keep = () => true, hang = null, embed = null, prefer = null, drafts: given = null } = {}) {
   const per = Math.max(1, Math.round(n / styles.length));
   // when no bigger room was asked for, the drafts are drawn with different emphasis (balanced, big lounge, big kitchen, big bedrooms): different arrangements, not one house three times
@@ -310,7 +319,7 @@ export async function draftPlans(request, { n = 12, top = 3, temperature = 0.8, 
     if (!r) continue;
     Object.assign(g, { plan: r.plan, checks: r.checks, score: r.score, rects: r.plan.tree ? treeRects(r.plan) : rowRects(r.plan), polished: r.moves });
   }
-  if (prefer) for (const g of good) g.pref = prefer(g) ? 1 : 0;           // a soft wish (the stairs open onto the lounge): decides among plans that pass the same rules
+  if (prefer) for (const g of good) g.pref = Number(prefer(g));           // a soft wish (the stairs open onto the lounge): decides among plans that pass the same rules
   good.sort((a, b) => (b.score - a.score) || ((b.pref || 0) - (a.pref || 0)) || (a.cramp - b.cramp));       // among plans that pass the same rules, the roomier first
   const picked = [];
   for (const st of styles) {                                          // the best plan of each family first: three different layouts
@@ -324,7 +333,10 @@ export async function draftPlans(request, { n = 12, top = 3, temperature = 0.8, 
     if (!rest.length) break;
     const roomy = Math.min(...rest.filter((g) => g.score >= rest[0].score - 0.05).map((g) => g.cramp));
     let near = rest.filter((g) => g.score >= rest[0].score - 0.05 && g.cramp <= roomy + 0.35);      // not much more cramped than the roomiest of them
-    if (near.some((g) => g.pref)) near = near.filter((g) => g.pref);
+    if (prefer) {
+      const best = Math.max(...near.map(g=>g.pref));
+      near = near.filter(g=>g.pref>=best-(best>1?3:0));
+    }
     const apart = (g) => Math.min(...picked.map((p) => sigDistance(g, p) + 0.5 * layoutDistance(g, p)));     // where the stairs, entrance, kitchen ... stand matters most
     picked.push(picked.length ? near.reduce((a, b) => (apart(b) > apart(a) ? b : a)) : near[0]);
   }
