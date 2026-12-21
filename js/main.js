@@ -1,5 +1,5 @@
 import { applyExtra } from './gallery.js';
-import { PRESETS, MARLA, ruleFor } from './layout.js';
+import { PRESETS, MARLA, ruleFor, hasOpenStair } from './layout.js';
 import { planSVG } from './svg.js';
 import { STYLES, STYLE_IDS, SITE_DEFAULT } from './styles.js';
 import { parseRequest } from './nlp.js';
@@ -835,9 +835,10 @@ function layoutCard(L, i) {
   if (!U) return `${planSVG(L)}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
   const uw = U.checks.length - U.score;
   const gallery=applyExtra(L,U,S.prefs.extra);
+  const openStair=hasOpenStair(L,U);
   const detail=S.prefs.extra==='atrium'?(gallery?'Double-height lounge · '+fmtArea(gallery.w*gallery.d)+' void in 3D':'No clear gallery space in this pair'):'';
 
-  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { maxW: 350, maxH: 470, labels: true })}</figure></div>`
+  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { openStair, maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { openStair, maxW: 350, maxH: 470, labels: true })}</figure></div>`
     + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${detail}</p><p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
     + `<span class="badge ${warn || uw ? 'w' : ''}">${L.score}/${L.checks.length} and ${U.score}/${U.checks.length} checks passed</span>`;
 }
@@ -1008,7 +1009,7 @@ async function draftUpper(regen, btnId) {
 }
 const upEditState = new Map();
 let upEditor = null, upIdx = -1;
-const upCard = (L) => `${planSVG(L)}${L.plan.frontLanding?'<p>Outside stairs → front terrace → family lounge</p>':''}<h4>${L.label}${L.tag === 'First floor, edited' ? ', edited' : ''}</h4><p>${L.beds} bedroom${L.beds === 1 ? '' : 's'}, ${fmtArea(L.covered)} covered, ${terraceTag(L)}</p><span class="badge ${L.checks.length - L.score ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
+const upCard = (L) => `${planSVG(L,{openStair:hasOpenStair(S.sel,L)})}${hasOpenStair(S.sel,L)?'<p>Outside stairs → front terrace → family lounge</p>':''}<h4>${L.label}${L.tag === 'First floor, edited' ? ', edited' : ''}</h4><p>${L.beds} bedroom${L.beds === 1 ? '' : 's'}, ${fmtArea(L.covered)} covered, ${terraceTag(L)}</p><span class="badge ${L.checks.length - L.score ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
 function showUpperChecks() {
   const L = S.up;
   $('uchkscore').textContent = `(${L.score}/${L.checks.length})`;

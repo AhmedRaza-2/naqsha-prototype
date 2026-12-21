@@ -9,6 +9,7 @@ loader.setDRACOLoader(new DRACOLoader().setDecoderPath(new URL('../vendor/three/
 const cache = new Map();
 // real sizes (ft): length, width, height
 export const CARS = {
+  bmw: { file:'bmw-m4.web', l:15.75, w:6.2, h:4.57, paint:true },
   sedan: { file: 'sedan', l: 15, w: 5.9, h: 4.7 },
   hatchback: { file: 'hatchback-sports', l: 13.2, w: 5.8, h: 4.5 },
   suv: { file: 'suv', l: 15.6, w: 6.3, h: 5.6 },
@@ -53,10 +54,17 @@ function bodyPatch(mesh, data, size) {
 /** A car facing +Z (nose toward +z), standing on y = 0, centred on its footprint. Resolves to null if the model is missing. */
 export async function loadCar(kind = 'sedan', color = null) {
   const spec = CARS[kind] || CARS.sedan;
-  if (!cache.has(spec.file)) cache.set(spec.file, loader.loadAsync(new URL(`${spec.file}.glb`, DIR).href).catch(() => null));
+  if (!cache.has(spec.file)) cache.set(spec.file, (async()=>{
+    if(kind==='bmw') {
+      const {MeshoptDecoder}=await import('./meshopt_decoder.module.js');
+      loader.setMeshoptDecoder(MeshoptDecoder);
+    }
+    return loader.loadAsync(new URL(`${spec.file}.glb`, DIR).href);
+  })().catch(err=>{ cache.delete(spec.file); console.warn('Car model unavailable',err); return null; }));
   const g = await cache.get(spec.file);
   if (!g) return null;
-  const obj = g.scene.clone(true);
+  const obj = new THREE.Group();
+  obj.add(g.scene.clone(true));
   const box = new THREE.Box3().setFromObject(obj);
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   // the kit's cars are longest along z; turn the model if it is longest along x
@@ -74,8 +82,8 @@ export async function loadCar(kind = 'sedan', color = null) {
     const c = CAR_COLORS[color] || CAR_COLORS.red;
     holder.traverse((o) => {
       if (!o.isMesh || !o.material) return;
-      if (/body/i.test(o.material.name)) {
-        const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255), metalness: 1, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4 });
+      if ((kind==='bmw' ? /body151/i : /body/i).test(o.material.name)) {
+        const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255), metalness: 0.63, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4 });
         m.name = o.material.name; o.material = m;
       }
     });

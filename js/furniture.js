@@ -311,10 +311,14 @@ function furnishRoom(room, L, ops) {
         if (t2) commit('lampTable', sx, sz, sofa.fx, sofa.fz, { y: 1.8, soft: true, deco: true, host: t2.key });
       };
       side(-1); side(1);
-      // two armchairs across from each other beside the table
-      if (area >= 130) for (const sg of [-1, 1]) {
-        if (sofa.fz !== 0) at('armchair', gx + sg * 3.5, gz, -sg, 0, { ignoreReserve: true });
-        else at('armchair', gx, gz + sg * 3.5, 0, -sg, { ignoreReserve: true });
+      // Leave the busier end clear for through traffic in narrow lounges.
+      if (area >= 130) {
+        const sides=[-1,1].map(sg=>({sg,x:gx+(sofa.fz?sg*3.5:0),z:gz+(sofa.fz?0:sg*3.5)}));
+        sides.sort((a,b)=>nearDoor(b.x,b.z)-nearDoor(a.x,a.z));
+        for(const {sg,x,z} of sides) {
+          const chair=at('armchair',x,z,sofa.fz?-sg:0,sofa.fz?0:-sg,{ignoreReserve:true});
+          if(chair && (area<220 || Math.min(room.w,room.d)<12)) break;
+        }
       }
       if (wantTV) {
         const opp = sofa.fz > 0 ? 'N' : sofa.fz < 0 ? 'S' : sofa.fx > 0 ? 'E' : 'W';

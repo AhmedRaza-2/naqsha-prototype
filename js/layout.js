@@ -2,6 +2,18 @@
 // Coordinates are feet. x = across the plot, z = depth from the road (z=0 is the road/front).
 
 export const MARLA = 225;
+
+// Open only an aligned pair whose terrace serves the lounge directly.
+export function hasOpenStair(L,U) {
+  if(!L?.plan?.sepStairs || !U?.plan?.frontLanding) return false;
+  const s=L.rooms.find(r=>r.type==='stairs'), t=U.rooms.find(r=>r.type==='stairs');
+  if(!s || !t || s.d<=s.w || !turningStair(s) || s.z!==L.B.z ||
+    ['x','z','w','d'].some(k=>Math.abs(s[k]-t[k])>0.01)) return false;
+  const entry=L.openings.find(o=>o.room===s.id && o.kind==='door' && !o.to);
+  const landing=U.openings.find(o=>o.landing && o.room===t.id);
+  return !!(entry && entry.o==='h' && entry.c===s.z && landing && landing.o==='v' &&
+    landing.at<s.z+stairPlan(s).u0 && U.openings.some(o=>o.landing && o.room==='lounge'));
+}
 /** A stair room big enough for a turning (half-landing) stair: two flights side by side, so the way up and the way out are at the same end. */
 export const stairPlan = (r) => {                                // the turning stair's parts (ft): foot strip u0, flight width wf, landing depth ld, run of each flight
   const wid = Math.min(r.w, r.d), len = Math.max(r.w, r.d), wf = (wid - 0.5) / 2, u0 = 3.2, ld = wf + 0.1;

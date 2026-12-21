@@ -11,7 +11,7 @@ import { buildDecor, restyleDecor } from './decor.js';
 import { LOOKS } from './interior.js';
 import { buildFacade, facadeGenes } from './facade.js';
 import { loadCar, CARS } from './car3d.js';
-import { turningStair, stairPlan } from './layout.js';
+import { hasOpenStair, turningStair, stairPlan } from './layout.js';
 
 const H = 10; // wall height (ft)
 const EYE = 5.4;
@@ -51,7 +51,7 @@ function makeTex(kind, tint = null) {
   } else if (kind === 'plaster' || kind === 'plaster-fine') {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, N, N);
     blotch(kind === 'plaster' ? 30 : 12, 0.018, 70);
-    speckle(kind === 'plaster' ? 9000 : 4000, 0.06, 2);
+    speckle(kind === 'plaster' ? 9000 : 1600, kind==='plaster'?0.06:0.022, 1);
     speckle(1500, 0.08, 1, '255,255,255');
   } else if (kind === 'stone') {                                  // plinth: cut stone blocks
     g.fillStyle = '#8f8a80'; g.fillRect(0, 0, N, N);
@@ -171,6 +171,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   if (lk && furniture) setFurnitureLook(lk);
   const { w: W, d: D } = L.plot;
   const { B, rule } = L;
+  const outdoor=hasOpenStair(L,U);
   const atrium=site.extra==='atrium'?galleryOpening(L,U):null;
 
   const scene = new THREE.Scene();
@@ -204,7 +205,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mDownlight = new THREE.MeshBasicMaterial({ color: '#fff4d6' });
   const mCeil = new THREE.MeshStandardMaterial({ color: '#f6f4ef', roughness: 0.95, emissive: '#f6f4ef', emissiveIntensity: 0.42, envMapIntensity: 0.2 });     // lit from below by the room: a ceiling gets no sky light of its own and looked brown
   const decorRegs = [];                                            // per storey: what a change of interior look redraws
-  const mSkirt = mat('#f1f2f0', { roughness: 0.55 });
+  const mSkirt = mat('#d4cbc0', { roughness: 0.55 });
   const mTrim = mat(st.trim, { roughness: 0.7 }), mAccent = mat(st.accent, { roughness: 0.75 });
   const mGlass = new THREE.MeshStandardMaterial({ envMap: daylight() || null, color:st.glass, metalness:0.46, roughness:0.085, transparent:true, depthWrite:false, opacity:0.49, envMapIntensity:2.1 });
   const mFrame = mat(st.frame, { roughness: 0.45, metalness: 0.3 });
@@ -397,6 +398,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       map.get(k).iv.push([a, b]);
     };
     for (const r of L.rooms) {
+      if(outdoor && r.type==='stairs') continue;
       addEdge(hl, r.z, r.x, r.x + r.w); addEdge(hl, r.z + r.d, r.x, r.x + r.w);
       addEdge(vl, r.x, r.z, r.z + r.d); addEdge(vl, r.x + r.w, r.z, r.z + r.d);
     }
@@ -676,11 +678,44 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const k = floorKind(r);
       for(const panel of cutPanels(r,[upper && atrium?.upper===r.id && atrium])) {
       const fl = plane(panel.x, panel.x + panel.w, panel.z, panel.z + panel.d, r.parent ? 0.05 : 0.03, fm[k] ||= floorMat(k), walls);
+      // Bake short-range contact shade into a small, room-local UV set.
+      // No additional lights, shadow passes or per-frame updates.
+      if(furniture && r.type!=='stairs') {
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=128;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='white'; ctx.fillRect(0,0,128,128);
+        ctx.scale(128/panel.w,128/panel.d);
+        ctx.translate(panel.w/2,panel.d/2);
+        ctx.scale(1,-1);
+        ctx.translate(-panel.x-panel.w/2,-panel.z-panel.d/2);
+        ctx.shadowColor='rgba(0,0,0,0.55)';
+        ctx.shadowBlur=8;
+        ctx.strokeStyle='#777';
+        ctx.lineWidth=0.42;
+        ctx.strokeRect(r.x,r.z,r.w,r.d);
+        ctx.fillStyle='rgba(0,0,0,0.45)';
+        for(const f of L.furniture||[]) {
+          if(f.room!==r.id || f.y>0.3 || f.soft || f.deco || r.id===L.play || r.id===L.gallery?.upper) continue;
+          const w=f.fx?f.d:f.w,d=f.fx?f.w:f.d;
+          ctx.fillRect(f.x-w*0.45,f.z-d*0.45,w*0.9,d*0.9);
+        }
+        const uv=fl.geometry.attributes.position;
+        const uv1=new THREE.BufferAttribute(new Float32Array(uv.count*2),2);
+        for(let i=0;i<uv.count;i++) uv1.setXY(i,0.5+uv.getX(i)/panel.w,0.5+uv.getY(i)/panel.d);
+        fl.geometry.setAttribute('uv1',uv1);
+        fl.material=fl.material.clone();
+        fl.material.aoMap=new THREE.CanvasTexture(canvas);
+        fl.material.aoMap.flipY=false;
+        fl.material.aoMap.channel=1;
+        fl.material.aoMapIntensity=0.87;
+      }
       if (!r.type.endsWith('bath') && r.type !== 'kitchen') { fl.userData.floorFor = r.type === 'bed' ? 'bed' : 'living'; floorMeshes.push({ mesh: fl, w: panel.w, d: panel.d }); }
       }
     });
     // a ceiling under every slab (the roof's underside), so rooms look finished from inside
     for (const r of L.rooms) if (!r.parent) {
+      if(outdoor && r.type==='stairs') continue;
       const cut=!upper && atrium?.lower===r.id;
       for(const p of cutPanels(r,[cut && atrium])) {
         plane(p.x,p.x+p.w,p.z,p.z+p.d,H-0.02,mCeil,walls).rotation.x=Math.PI/2;
@@ -698,7 +733,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       }
       if (r.type !== 'stairs' && r.w > 5 && r.d > 5) {                           // recessed downlights: one in a small room, two in a long one
         const spots = r.w>=9 && r.d>=9 ? [[0.23,0.22],[0.77,0.22],[0.23,0.78],[0.77,0.78]] : r.w > 15 || r.d > 15 ? (r.w >= r.d ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.3], [0.5, 0.7]]) : [[0.5, 0.5]];
-        for (const [fx, fz] of spots) { const dl = new THREE.Mesh(new THREE.CircleGeometry(0.23, 16), mDownlight); dl.rotation.x = Math.PI / 2; dl.position.set(r.x + r.w * fx, H - 0.05, r.z + r.d * fz); walls.add(dl); }
+        for (const [fx, fz] of spots) { const dl = new THREE.Mesh(new THREE.CircleGeometry(0.23, 16), mDownlight); dl.rotation.x = Math.PI / 2; dl.position.set(r.x + r.w * fx, H - 0.21, r.z + r.d * fz); walls.add(dl); }
       } }
 
     let pieces = L.furniture || furnish(L);
@@ -768,7 +803,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     const [z0, z1] = grow(sr.z, sr.z + sr.d, alongX ? MUM.short : MUM.long, cz, RB.z + m, RB.z + RB.d - m);
     return { x0, x1, z0, z1, rb: RB, sr };
   };
-  const mum = mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
+  const mum = outdoor ? null : mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
 
   // ---------- roof ----------
   // slab over a storey (with a stairwell hole when the storey above reaches it), a parapet round it, a cornice, a water tank
@@ -860,7 +895,8 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       box(midG, sx0 - 0.15, sx1 + 0.15, H - 0.3, H + SLAB + 0.05, U.B.z - 0.15, U.B.z + 0.05, mTrim, false);
     }
     curColl = roofColliders;
-    roofOf(U.B, STOREY + H, roofG, 2.6, upStairs && site.roof !== 'hip' ? upStairs : null, true);      // the stairs go on up through the roof slab
+    const roofBox=outdoor ? {...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d} : U.B;
+    roofOf(roofBox, STOREY + H, roofG, 2.6, !outdoor && upStairs && site.roof !== 'hip' ? upStairs : null, true);      // the stairs go on up through the roof slab
     curColl = colliders;
     // a guard wall round the terrace edge keeps walkers on the slab
     upperColliders.push({ x0: B.x - 2, x1: B.x - 0.4, z0: B.z - 2, z1: B.z + B.d + 2 }, { x0: B.x + B.w + 0.4, x1: B.x + B.w + 2, z0: B.z - 2, z1: B.z + B.d + 2 },
@@ -899,13 +935,22 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         else box(stairsG, sr.x + va, sr.x + vb, y0, y1, sr.z + a[0], sr.z + a[1], m, false);
         return a;
       };
+      const steel=mat('#292b2b',{roughness:0.34,metalness:0.57});
+      const tread=texMat('oak',{color:'#c69364',roughness:0.38},3);
       for (let i = 0; i < n; i++) {
+        if(outdoor) {
+          for(const [a,v,y] of [[u0+i*tr,0,(i+1)*stepH],[len-ld-(i+1)*tr,wid-wf,half+(i+1)*stepH]]) {
+            bx(a-0.03,a+tr+0.03,v+0.03,v+wf-0.03,y-0.14,y,tread);
+            bx(a,a+tr,v+0.1,v+wf-0.1,y-0.21,y-0.14,steel);
+          }
+          continue;
+        }
         bx(u0 + i * tr, u0 + (i + 1) * tr, 0.05, wf, 0, (i + 1) * stepH, mStep);                              // the way up, on the low side
         bx(len - ld - (i + 1) * tr, len - ld - i * tr, wid - wf, wid - 0.05, 0, half + (i + 1) * stepH, mStep);   // the way on, back over it on the other side
       }
       bx(len - ld, len, 0.05, wid - 0.05, half - 0.5, half, mStep);                                         // the half landing
       bx(0, u0, 0.05, wid - 0.05, STOREY - 0.5, STOREY, mStep);                                              // the floor at the doors' end, over the foot of the stair
-      const wl = bx(u0, len - ld, wf, wid - wf, 0, STOREY, mInt);                                          // the wall between the flights
+      const wl = outdoor ? [u0,len-ld] : bx(u0, len - ld, wf, wid - wf, 0, STOREY, mInt);                                          // the wall between the flights
       const dv = alongX ? { x0: sr.x + wl[0], x1: sr.x + wl[1], z0: sr.z + wf, z1: sr.z + wid - wf } : { x0: sr.x + wf, x1: sr.x + wid - wf, z0: sr.z + wl[0], z1: sr.z + wl[1] };
       colliders.push({ ...dv, k: 'rail' }); upperColliders.push({ ...dv, k: 'rail' });
       // a handrail along each flight's outer wall
@@ -934,10 +979,61 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         const mid = at2((uA + uB) / 2, (yA + yB) / 2, (va + vb) / 2);
         mesh.position.copy(mid.add(new THREE.Vector3(0, -T * 0.55, 0))); mesh.castShadow = true; mesh.receiveShadow = true; stairsG.add(mesh);
       };
-      rail(0.28, 0, half, u0, len - ld); rail(wid - 0.28, STOREY, half, u0, len - ld);
+      if(outdoor) {
+        // Two open flights. Keep the terrace side clear across the top landing.
+        const beam=(a,b,w,m)=>{
+          const p=new THREE.Vector3(...a), q=new THREE.Vector3(...b), delta=q.clone().sub(p);
+          const mesh=new THREE.Mesh(new THREE.BoxGeometry(delta.length(),w,w),m);
+          mesh.position.lerpVectors(p,q,0.5);
+          mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),delta.normalize());
+          mesh.castShadow=mesh.receiveShadow=true;
+          stairsG.add(mesh);
+        };
+        const point=(v,y,u)=>[sr.x+v,y,sr.z+u];
+        function guard(v,h0,h1,a,b) {
+          for(const h of [0.65,1.3,1.95,2.6,3.1])
+            beam(point(v,h0+h,a),point(v,h1+h,b),h===3.1?0.14:0.045,h===3.1?tread:steel);
+          for(let i=0;i<=3;i++){
+            const u=a+(b-a)*i/3,y=h0+(h1-h0)*i/3;
+            beam(point(v,y-0.28,u),point(v,y+3.1,u),0.09,steel);
+          }
+        }
+        for(const [v,h0,h1] of [[0,0,half],[wid-wf,STOREY,half]]) {
+          for(const side of [v+(v===0 && sr.x>0?0.32:0.11),v+wf-0.11]){
+            beam(point(side,h0-0.06,u0),point(side,h1-0.06,len-ld),0.23,steel);
+            guard(side,h0,h1,u0,len-ld);
+          }
+        }
+        for(const v of [0.1,wid-0.1]) {
+          guard(v,half,half,len-ld,len);
+          const col={x0:sr.x+v-0.08,x1:sr.x+v+0.08,z0:sr.z+u0,z1:sr.z+len,k:'rail'};
+          colliders.push(col); upperColliders.push(col);
+        }
+        // Shallow weatherproof storage faces the approach under the high return.
+        const cabinetStart=u0+tr*2, cabinetEnd=cabinetStart+1.6;
+        bx(cabinetStart,cabinetEnd,wid-wf+0.08,wid-0.08,0.1,3.55,steel);
+        for(let j=0;j<2;j++){
+          const v=wid-wf+0.12+j*(wf-0.24)/2;
+          bx(cabinetStart-0.08,cabinetStart,v,v+(wf-0.24)/2-0.025,0.18,3.46,tread);
+          const grip=wid-wf/2+(j?0.1:-0.13);
+          bx(cabinetStart-0.16,cabinetStart-0.08,grip,grip+0.04,1.82,2.54,steel);
+        }
+        colliders.push({x0:sr.x+wid-wf,x1:sr.x+wid,z0:sr.z+cabinetStart-0.16,z1:sr.z+cabinetEnd,k:'storage'});
+        const left=ud.c>sr.x+wid/2 ? 0.1 : wid-0.1;
+        guard(left,STOREY,STOREY,0,len);
+        guard(wid-left,STOREY,STOREY,u0,len);
+        upperColliders.push({x0:sr.x+left-0.08,x1:sr.x+left+0.08,z0:sr.z,z1:sr.z+u0,k:'rail'});
+        upperColliders.push({x0:sr.x,x1:sr.x+wid,z0:sr.z-0.12,z1:sr.z+0.05,k:'rail'});
+        for(const h of [0.65,1.3,1.95,2.6,3.1])
+          beam(point(0,STOREY+h,0),point(wid,STOREY+h,0),h===3.1?0.14:0.05,h===3.1?tread:steel);
+        for(const v of [0.1,wid/2,wid-0.1]) beam(point(v,STOREY,0),point(v,STOREY+3.1,0),0.1,steel);
+        for(const v of [0.12,wid-0.12]) beam(point(v,0,len-ld),point(v,half,len-ld),0.18,steel);
+      } else {
+        rail(0.28, 0, half, u0, len - ld); rail(wid - 0.28, STOREY, half, u0, len - ld);
+      }
       // the way on up to the roof: the same two flights again, one storey higher. The first floor's door at the foot of the stair meets the
       // roof flight's first step, and the flight down starts on the other lane, so the way up and the way down are never the same place.
-      const roofUp = site.roof !== 'hip';
+      const roofUp = !outdoor && site.roof !== 'hip';
       if (roofUp) {
         const Y = STOREY, th = stepH + 0.1;                            // each tread runs down to the one below: closed steps, nothing to see through
         for (let i = 0; i < n; i++) {
@@ -1216,12 +1312,13 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const carportAtFront = porch && !innerPorch;
   // the composition of the front (facade.js): a frame round the entrance, a feature wall or floating slabs, in front of the walls of the plan
   if (site.facade === 'auto') {
-    buildCrown({ box, roofG, world, B: U?.B || B, y: (U ? STOREY : 0) + H + SLAB, styleId,
+    const crownBox=outdoor?{...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d}:U?.B||B;
+    buildCrown({ box, roofG, world, B: crownBox, y: (U ? STOREY : 0) + H + SLAB, styleId,
       hip: site.roof === 'hip', mTrim, mExt, mBrick, mFrame, mSlats, mAccent, mGlass, mRoofTile });
   }
   const facU = new THREE.Group(); world.add(facU);
   curColl = colliders;
-  const fac = buildFacade({ box, world, upperG: facU, roofG, L, U, B, st, site, H, STOREY, SLAB, mainDoor, porch, carportAtFront, adj: adjWin,
+  const fac = outdoor ? {portico:false} : buildFacade({ box, world, upperG: facU, roofG, L, U, B, st, site, H, STOREY, SLAB, mainDoor, porch, carportAtFront, adj: adjWin,
     mats: { mTrim, mAccent, mFrame, mStone: mLedge, mBrick, mSlats, mExt, mConcrete, mat }, gate: site.wall !== 'none' ? { lo: gateLo, hi: gateHi, top: Math.max(6, site.wallH + 1.5) } : null }, U && U.B.z < B.z - 0.5 ? null : facadeGenes(styleId, site.facade, site.facadeSeed));      // a first floor over the porch is the front itself: the plain style front
   if (carportAtFront) {                                          // the car porch has its own roof and slim pillars; the house front stays visible
     const z0 = porch.z, z1 = Math.min(porch.z + porch.d, B.z + 0.4);
@@ -1244,7 +1341,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   // front elevation details: a belt course between the floors, corner pilasters, planters and lanterns at the door
   {
-    const top = U ? STOREY + H : H, fz0 = B.z - 0.55, fz1 = B.z - 0.15, bandM = st.family === 'modern' ? mFrame : st.family === 'spanish' ? mAccent : mTrim;
+    const top = outdoor ? H : U ? STOREY + H : H, fz0 = B.z - 0.55, fz1 = B.z - 0.15, bandM = st.family === 'modern' ? mFrame : st.family === 'spanish' ? mAccent : mTrim;
     if (U) {                                                      // a band at the first-floor slab, across the front and round both sides
       box(world, B.x - 0.3, B.x + B.w + 0.3, STOREY - 1.05, STOREY - 0.5, fz0, fz1, bandM, false);
       box(world, B.x - 0.55, B.x - 0.15, STOREY - 1.05, STOREY - 0.5, B.z - 0.55, B.z + B.d + 0.3, bandM, false);
@@ -1262,6 +1359,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     const mPot = mat('#9a948a', { roughness: 0.8 });
     for (const sd of [-1, 1]) {                                   // planters either side of the entrance steps, unless the car porch or the house edge is there
       const px = mainDoor.at + sd * 3.6;
+      if(outdoor && px>stairsRoom.x-1 && px<stairsRoom.x+stairsRoom.w+1) continue;
       if (px < B.x + 0.8 || px > B.x + B.w - 0.8 || (porch && px > porch.x - 0.8 && px < porch.x + porch.w + 0.8)) continue;
       box(world, px - 0.8, px + 0.8, 0, 1.3, B.z - 1.5, B.z - 0.65, mPot, false);
       const lf = new THREE.Mesh(new THREE.SphereGeometry(0.77, 18, 12), mat('#476333', { roughness: 0.95 }));
@@ -1334,10 +1432,11 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     g.position.set(x, 0, z); world.add(g);
   };
   if (context !== 'front') {
-    tree(1.5, 1.8); tree(W - 1.5, 1.8);
+    const entryClear=x=>!outdoor || x<stairsRoom.x-3 || x>stairsRoom.x+stairsRoom.w+3;
+    for(const x of [1.5,W-1.5]) if(entryClear(x) && !(porch && x>=porch.x-1 && x<=porch.x+porch.w+1)) tree(x,1.8);
     if (rule.rear >= 4) tree(W / 2, D - 1.6, 0.9);
     tree(-6, -3, 1.2); tree(W + 6, -3, 1.2);
-    for (let x = 1.2; x < W - 1; x += 2.2) if ((x < gateLo - 1.5 || x > gateHi + 1.5) && B.z > 3.5 && !(porch && x > porch.x - 1 && x < porch.x + porch.w + 1)) shrub(x, 1.1, 0.8);
+    for (let x = 1.2; x < W - 1; x += 2.2) if (entryClear(x) && (x < gateLo - 1.5 || x > gateHi + 1.5) && B.z > 3.5 && !(porch && x > porch.x - 1 && x < porch.x + porch.w + 1)) shrub(x, 1.1, 0.8);
   }
   if (crowns.length) {
     const count = lightweight ? 110 : 260;
@@ -1400,7 +1499,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       return false;
     };
     const doorX = mainDoor.o === 'h' ? mainDoor.at : mainDoor.c;
-    const autoCar = W*D>=2000 && (!porch || (porch.w>=8 && porch.d>=17.5)) ? 'lc300' : 'alto';
+    const autoCar = W*D>=2000 && (!porch || (porch.w>=8 && porch.d>=17.5)) ? 'bmw' : 'alto';
     const kind = Object.hasOwn(CARS,site.car) ? site.car : autoCar;
     const hl = CARS[kind].l/2, hw = CARS[kind].w/2;
     const cands = [];
@@ -1422,7 +1521,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const dx = along ? hw : hl, dz = along ? hl : hw;
       return {x0:x-dx,x1:x+dx,z0:z-dz,z1:z+dz};
     };
-    const fits = (c) => { const b = boxOf(c); return b.x0 > 0.2 && b.x1 < W - 0.2 && b.z0 > 0.4 && !colliders.some((o) => o.x0 < b.x1 && o.x1 > b.x0 && o.z0 < b.z1 && o.z1 > b.z0); };
+    const fits = (c) => { const b = boxOf(c); return !(outdoor && b.x1>stairsRoom.x-0.6 && b.x0<stairsRoom.x+stairsRoom.w+0.6 && b.z1>0 && b.z0<stairsRoom.z+stairsRoom.d) && b.x0 > 0.2 && b.x1 < W - 0.2 && b.z0 > 0.4 && !colliders.some((o) => o.x0 < b.x1 && o.x1 > b.x0 && o.z0 < b.z1 && o.z1 > b.z0); };
     const open0 = doorReach([]);
     // one car per bay of the porch (a porch 10 ft wide holds 1 car, 18 ft 2, 26 ft 3), else one across the lawn
     const bays = porch ? (porch.w >= 25.5 ? 3 : porch.w >= 17.5 ? 2 : 1) : 1;
@@ -1553,7 +1652,12 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const m = (floorCache[kind] ||= texMat(kind, { roughness: kind.startsWith('marble') || kind === 'granite' ? 0.2 : 0.5, envMapIntensity: kind.startsWith('marble') ? 1.1 : 0.55 }, 4));
       for (const fm of floorMeshes) if (fm.mesh.userData.floorFor === key) {
         // Floor planes already have UVs in feet. Preserve the same scale when changing the finish.
-        fm.mesh.material = m;
+        const current=fm.mesh.material;
+        if(current.aoMap) {
+          const {aoMap,aoMapIntensity}=current;
+          current.copy(m);
+          Object.assign(current,{aoMap,aoMapIntensity,needsUpdate:true});
+        } else fm.mesh.material = m;
       }
     }
   }
@@ -1579,6 +1683,10 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
 function disposeScene(scene) {
   scene.traverse((o) => {
     if (o.isInstancedMesh || o.isLight) o.dispose?.();
+    if(o.material?.aoMap?.isCanvasTexture) {
+      o.material.aoMap.dispose();
+      o.material.dispose();
+    }
     if (o.geometry) o.geometry.dispose();
   });
 }

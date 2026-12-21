@@ -243,7 +243,8 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     const lay = floor ? U : L;
     const r = lay?.rooms.find(q => q.id === id);
     if (!r) return false;
-    const seats=lay.furniture.filter(f=>f.room===r.id && ['sofa3','sofa2','armchair','bedKing','bedQueen','tableDining'].includes(f.k));
+    const seats=lay.furniture.filter(f=>f.room===r.id && r.id!==lay.gallery?.upper && r.id!==lay.play &&
+      ['sofa3','sofa2','armchair','bedKing','bedQueen','bedSingle','tableDining4','tableDining6'].includes(f.k));
     const centre=axis=>seats.reduce((sum,f)=>sum+f[axis],0)/seats.length;
     const cx = seats.length?0.65*centre('x')+0.35*(r.x+r.w/2):r.x+r.w/2;
     const cz = seats.length?0.65*centre('z')+0.35*(r.z+r.d/2):r.z+r.d/2;
@@ -258,7 +259,13 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         const px=x+(cx-x)*step/12, pz=z+(cz-z)*step/12;
         if(r.att && px>=r.att.x && px<=r.att.x+r.att.w && pz>=r.att.z && pz<=r.att.z+r.att.d) { hidden=true; break; }
       }
-      const score = (hidden?-100:0) + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
+      // A room should read as a whole, even with a sofa tucked against one wall.
+      const angle=Math.atan2(cz-z,cx-x);
+      const cropped=seats.filter(f=>{
+        const delta=Math.atan2(f.z-z,f.x-x)-angle;
+        return Math.cos(delta)<Math.cos(state.fov*Math.PI/400);
+      }).length;
+      const score = (hidden?-100:0) - cropped*6 + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
       if (!best || score > best.score) best={x,z,score};
     }
     if (!best) return false;
@@ -268,7 +275,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     state.inS=state.onRoofDeck=false;
     state.pos.set(best.x,eye+state.hs,best.z);
     state.yaw=Math.atan2(best.x-cx,best.z-cz);
-    state.pitch=seats.length?-0.25:-0.16;
+    state.pitch=seats.length?-0.2:-0.12;
     state.glide=0;
     setMode('walk');
     hooks.onFloor?.(floor);

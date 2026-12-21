@@ -135,3 +135,23 @@ test('5 marla independent stair turns back to a front terrace with a separate lo
   assert.ok(upper.openings.some(o=>o.landing && o.room==='lounge'));
   for(const L of [ground,upper]) assert.deepEqual([...L.review.missed,...L.review.through],[]);
 });
+
+import {hasOpenStair} from '../js/layout.js';
+test('both exterior stair positions need aligned flights and a public terrace exit',()=>{
+  for(const besidePorch of [false,true]) {
+    const plan=frontStairPlan({plot:{w:25,d:45},beds:2,baths:2,storeys:2,sepStairs:true});
+    if(besidePorch) {
+      const front=plan.tree.kids[1];
+      front.sizes.reverse();
+      [front.kids[0],front.kids[1]]=[front.kids[1],front.kids[0]];
+    }
+    const ground=planToLayout({plan:proportionBaths(plan),checks:treeCheck(plan)},0);
+    const upper=planToLayout(stackedUpper(ground),0);
+    assert.ok(hasOpenStair(ground,upper));
+    assert.ok(ground.furniture.filter(f=>f.room==='lounge' && f.k==='armchair').length<=1);
+    assert.match(planSVG(upper,{openStair:true}),/Open stairs/);
+    assert.equal(hasOpenStair(ground,{...upper,openings:upper.openings.filter(o=>!o.landing)}),false);
+    upper.rooms.find(r=>r.type==='stairs').x+=1;
+    assert.equal(hasOpenStair(ground,upper),false);
+  }
+});

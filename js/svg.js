@@ -21,7 +21,7 @@ export function planFrame(L, { maxW = 320, maxH = 470, landscape = true } = {}) 
 }
 
 /** overlay(frame) -> extra SVG markup drawn on top (the editor's drag handles). */
-export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = null, furniture = false, landscape = true } = {}) {
+export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = true, overlay = null, furniture = false, landscape = true } = {}) {
   const { w: W, d: D } = L.plot;
   const frame = planFrame(L, { maxW, maxH, landscape });
   const { s, X, Y, iw: vw, ih: vh } = frame;           // the upright drawing's own size
@@ -50,6 +50,8 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
     o += `<rect x="${X(g.x)}" y="${Y(g.z+g.d)}" width="${g.w*s}" height="${g.d*s}" fill="white" stroke="#74582f" stroke-dasharray="4 2"/>`;
   }
   for (const op of L.openings) {
+    if(openStair && op.room==='stairs' && op.kind==='window') continue;
+    const showDoor=op.kind==='door' && !(openStair && op.room==='stairs');
     const half = (op.w / 2) * s;
     if (op.kind === 'window') {
       const col = WINDOW;
@@ -66,11 +68,11 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
       if (op.o === 'h') {
         const x0 = X(op.at) - half, y0 = Y(op.c);
         o += `<line x1="${x0}" x2="${x0 + wpx}" y1="${y0}" y2="${y0}" stroke="${PAPER}" stroke-width="4"/>`;
-        if (op.kind === 'door') o += `<path d="M${x0} ${y0} L${x0} ${y0 - wpx} A${wpx} ${wpx} 0 0 1 ${x0 + wpx} ${y0}" fill="none" stroke="#555" stroke-width=".9"/>`;
+        if (showDoor) o += `<path d="M${x0} ${y0} L${x0} ${y0 - wpx} A${wpx} ${wpx} 0 0 1 ${x0 + wpx} ${y0}" fill="none" stroke="#555" stroke-width=".9"/>`;
       } else {
         const x0 = X(op.c), y0 = Y(op.at - op.w / 2);
         o += `<line x1="${x0}" x2="${x0}" y1="${y0}" y2="${y0 - wpx}" stroke="${PAPER}" stroke-width="4"/>`;
-        if (op.kind === 'door') o += `<path d="M${x0} ${y0} L${x0 + wpx} ${y0} A${wpx} ${wpx} 0 0 0 ${x0} ${y0 - wpx}" fill="none" stroke="#555" stroke-width=".9"/>`;
+        if (showDoor) o += `<path d="M${x0} ${y0} L${x0 + wpx} ${y0} A${wpx} ${wpx} 0 0 0 ${x0} ${y0 - wpx}" fill="none" stroke="#555" stroke-width=".9"/>`;
       }
     }
   }
@@ -84,7 +86,7 @@ export function planSVG(L, { maxW = 320, maxH = 470, labels = true, overlay = nu
       const across = frame.turn ? r.d : r.w;                       // the room's width as the viewer sees it
       const small = r.parent || across * s < 62;
       const fs = r.parent ? 8 : small ? 10 : overlay ? 17 : 12;
-      const nm = r.id===L.gallery?.upper ? 'Open below' : r.id===L.play ? 'Play area' : r.parent ? (r.name === 'Guest Bath' ? 'Guest bath' : r.name === 'Common Bath' ? 'Common bath' : 'Bath')
+      const nm = openStair && r.type==='stairs' ? 'Open stairs' : r.id===L.gallery?.upper ? 'Open below' : r.id===L.play ? 'Play area' : r.parent ? (r.name === 'Guest Bath' ? 'Guest bath' : r.name === 'Common Bath' ? 'Common bath' : 'Bath')
         : r.name.replace('Bedroom', 'Bed').replace('Master Bed', 'Master Bed').replace('Drawing Room', 'Drawing').replace('Lounge & Dining', 'Lounge/Dining');
       let tx = cx, ty = cy;
       const nameDy = r.parent ? -3 : 0;

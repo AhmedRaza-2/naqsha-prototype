@@ -2,6 +2,7 @@
 // a laid dining table, books and a plant on the low units, a few things on the kitchen worktop and a pendant over the table.
 // Everything is placed from the plan (rooms, openings) and the furniture pieces, in feet.
 import * as THREE from 'three';
+import { finish } from './surfaces.js';
 import { roleMat } from './furn3d.js';
 import { artCanvas } from './interior.js';
 
@@ -58,7 +59,15 @@ export function buildDecor(L, pieces, look, styleId) {
         const brass=new THREE.MeshStandardMaterial({color:'#c8a66a',metalness:0.54,roughness:0.31});
         const frame=(a,b,y,h,m)=>along(o,face,a,b,y,h,dir*0.018,0.032,m);
         if(styleId==='dha') {
-          frame(start,end,0.44,9.85,'woodDark');
+          const oak=new THREE.MeshStandardMaterial(finish('wood-dark',()=>null,{color:'#866247',roughness:0.47}));
+          frame(start,end,0.44,9.85,oak);
+          const seam=new THREE.MeshStandardMaterial({color:'#453831',roughness:0.58});
+          for(let i=1;i<6;i++){
+            const x=start+(end-start)*i/6;
+            along(o,face,x-0.012,x+0.012,0.46,9.8,dir*0.038,0.009,seam);
+          }
+          const glow=new THREE.MeshBasicMaterial({color:'#ffe3ad'});
+          along(o,face,start,end,9.57,9.62,dir*0.055,0.035,glow);
           for(const edge of [start+0.13,end-0.16]) along(o,face,edge,edge+0.03,0.5,9.76,dir*0.045,0.02,brass);
         } else {
           for(const y of [2.78,8.55]) frame(start,end,y,y+0.06,brass);
