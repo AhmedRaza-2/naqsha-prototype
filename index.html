@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Naqsha AI - Plot to 3D Walkthrough</title>
   <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=units1">
   <meta name="theme-color" content="#f4f6f7">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("naqsha-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill=%27%23111d27%27/%3E%3Cpath d='M9 23V9h14M9 16h8v7' fill='none' stroke=%27%23ffffff%27 stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
@@ -90,7 +90,8 @@
           </div>
 
           <div class="card block" id="blk-house">
-            <h3><span class="n">2</span>Floors and rooms</h3>
+            <h3><span class="n">2</span>Rooms and parking</h3>
+            <label class="unitRow">Total bedrooms<select id="totalBeds" aria-label="Total bedrooms"></select></label>
             <div class="floorsrow" id="floorsrow">
               <span class="swlabel">Floors</span>
               <div class="seg" id="fseg" role="radiogroup" aria-label="Number of floors">
@@ -98,15 +99,23 @@
                 <button type="button" role="radio" data-f="2" aria-checked="false">Two floors</button>
               </div>
             </div>
+            <label id="bedSplit" class="unitRow" hidden>Floor split<select id="splitChoice"></select></label>
+            <label id="unitRow" class="unitRow" hidden>Home type
+              <select id="unitMode">
+                <option value="auto">Auto</option>
+                <option value="family">Single family · inside stairs</option>
+                <option value="portions">Separate floors · two kitchens</option>
+              </select>
+            </label>
+            <label class="unitRow">Cars<select id="carCount"><option value="1">1 car</option><option value="2">2 cars</option><option value="3">3 cars</option><option value="4">4 cars</option><option value="5">5 cars</option><option value="6">6 cars</option></select></label>
+            <label class="unitRow" id="widthRow">Footprint<select id="footprint"><option value="wide">Full width · concept</option><option value="standard">Standard setbacks</option></select></label>
+            <label id="bayRow" class="unitRow" hidden>Parking plan<select id="bayMode"><option value="guest">Keep drawing · 1 bay</option><option value="double">2 bays · skip drawing &amp; guest bath</option></select></label>
+            <p class="fine" id="splitNote" role="status"></p>
+            <details class="briefMore"><summary>Room details &amp; extras</summary>
             <p class="fieldhelp" id="roomhelp">Use + and − for room counts. Select the extras you want to include.</p>
             <div class="briefFloor"><h4>Ground floor</h4><div id="ffhost"></div></div>
             <div class="briefFloor" id="upperBrief" hidden><h4>First floor</h4><div id="firstHost"></div></div>
-            <details class="briefMore" id="bedSplit" hidden><summary>Split 4 bedrooms across floors</summary>
-              <span class="swlabel">Four bedrooms across two floors</span>
-              <div class="splitOptions"><button class="btn sm" type="button" data-down="1">1 down · 3 up</button><button class="btn sm" type="button" data-down="2">2 down · 2 up</button><button class="btn sm" type="button" data-down="3">3 down · 1 up</button></div>
-              <p class="fine" id="splitNote">One downstairs leaves more room for living. Upstairs space depends on the stair position.</p>
-            </details>
-            <details class="briefMore"><summary>Extra space</summary><label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></details></label>
+            <details class="briefMore"><summary>Extra space</summary><label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="standard">Standard ceiling</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></label></details></details>
             <div class="advice" id="advice" aria-live="polite"></div>
           </div>
 
@@ -149,7 +158,7 @@
             <div class="row">
               <label class="field"><span>In front (<span class="u">ft</span>)</span><input id="psbf" type="number" min="0" max="40" step="0.5" placeholder="standard" inputmode="decimal"></label>
               <label class="field"><span>At the back (<span class="u">ft</span>)</span><input id="psbb" type="number" min="0" max="40" step="0.5" placeholder="standard" inputmode="decimal"></label>
-              <label class="field"><span>At each side (<span class="u">ft</span>)</span><input id="psbs" type="number" min="0" max="20" step="0.5" placeholder="standard" inputmode="decimal"></label>
+              <label class="field" id="sideField"><span>At each side (<span class="u">ft</span>)</span><input id="psbs" type="number" min="0" max="20" step="0.5" placeholder="standard" inputmode="decimal"></label>
             </div>
             <h4 class="pgroup">Entrance and stairs</h4>
             <div class="row">
@@ -295,7 +304,7 @@
     <section id="s3" class="step" hidden>
       <div role="alert" id="designError"></div>
       <h2>Choose a design</h2>
-      <p class="lead">Choose a front for your plan. Compare street views and straight-on elevations, then pair your favourite with an interior.</p>
+      <p class="lead">Pick a front. Adjust finishes after the preview loads.</p>
       <div class="dsplit">
         <div class="dmain">
           <div class="design-tools">
@@ -309,7 +318,7 @@
           <figure id="frontFocus" hidden><canvas id="frontLarge" role="img"></canvas><figcaption id="frontName"></figcaption></figure>
           <div class="card pair" id="pair3" hidden></div>
         </div>
-        <aside class="dside" aria-label="Colours and details">
+        <details class="dside" id="finishOptions" hidden><summary>Finishes and colours</summary>
       <div class="card colors" id="colors">
         <div class="swrow"><span class="swlabel">House walls</span><div class="sw" id="swwall" role="radiogroup" aria-label="Wall colour"></div></div>
         <div class="swrow"><span class="swlabel">Window frames and edges</span><div class="sw" id="swtrim" role="radiogroup" aria-label="Trim colour"></div></div>
@@ -318,7 +327,7 @@
           <label class="mini">Height<select id="swallh"><option value="3">3 ft</option><option value="4.5" selected>4.5 ft</option><option value="6">6 ft</option><option value="8">8 ft</option></select></label>
           <label class="mini">Gate finish<select id="sgatefinish"><option value="auto">Automatic</option><option value="bars">Vertical bars</option><option value="bronze">Bronze lattice</option><option value="timber">Timber slats</option><option value="iron">Banded iron</option></select></label>
           <label class="mini">Gate<select id="sgate"><option value="slide">Slides sideways</option><option value="swing">Opens like a door</option></select></label>
-          <label class="mini">Walkthrough car (approx.)<select id="scar"><option value="auto">Auto · fit my plot</option><option value="alto">Small hatchback · Alto size</option><option value="lc300">SUV · Land Cruiser size</option><option value="bmw">BMW M4 Competition</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
+          <label class="mini">Walkthrough car<select id="scar"><option value="auto">Auto · fit my plot</option><option value="bmw">BMW M4 Competition</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
           <label class="mini">Car colour<select id="scarc"><option value="white">White</option><option value="silver">Silver</option><option value="black">Black</option><option value="graphite">Graphite</option><option value="maroon">Maroon</option><option value="navy">Navy</option><option value="red">Red</option></select></label>
         </div>
         <div class="swrow"><span class="swlabel">Compound wall colour</span><div class="sw" id="swwallc" role="radiogroup" aria-label="Compound wall colour"></div></div>
@@ -344,10 +353,10 @@
           <span class="fine" id="finspout">Upload a photo of a house you like and the colours and the nearest look are picked from it. Floor plan photos cannot be read; describe the layout in words instead.</span>
         </div>
       </div>
-        </aside>
+        </details>
       </div>
       <div class="nav"><button class="btn" data-go="2" id="s3back">Back</button><div class="designJump"><span id="designChoice" aria-live="polite">Select a design</span>
-        <select id="jumpDesign" aria-label="Jump to a design setting">
+        <select hidden id="jumpDesign" aria-label="Jump to a design setting">
           <option value="">Customize…</option><option value="selected">Selected house</option>
           <option value="fview">View &amp; interior</option><option value="ffront">Front &amp; roof</option>
           <option value="colors">Paint &amp; gate</option><option value="scar">Car &amp; colour</option>
@@ -423,7 +432,7 @@
       </div>
       <div class="swrow"><span class="swlabel">Compound wall colour</span><div class="sw" id="vswwc"></div></div>
       <div class="swrow">
-        <label class="mini">Car (approx. body and size)<select id="vcar"><option value="auto">Auto · fit my plot</option><option value="alto">Small hatchback · Alto size</option><option value="lc300">SUV · Land Cruiser size</option><option value="bmw">BMW M4 Competition</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
+        <label class="mini">Car model<select id="vcar"><option value="auto">Auto · fit my plot</option><option value="bmw">BMW M4 Competition</option><option value="ferrari">Ferrari 458</option><option value="none">No car</option></select></label>
         <label class="mini">Car colour<select id="vcarc"><option value="white">White</option><option value="silver">Silver</option><option value="black">Black</option><option value="graphite">Graphite</option><option value="maroon">Maroon</option><option value="navy">Navy</option><option value="red">Red</option></select></label></div>
       <div class="swrow"><label class="mini wide">Eye height <output id="eyeValue">165 cm</output><input type="range" id="veye" min="135" max="190" step="1" value="165"></label></div>
       <div class="swrow"><label class="mini wide">How wide you see<input type="range" id="vfov" min="70" max="115" value="95"></label></div>
@@ -431,6 +440,6 @@
   </div>
 
   <footer>Concept only. Not an approved, stamped or structural drawing. Setbacks are indicative; confirm with your development authority and a registered architect.</footer>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=units1"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 import { applyExtra } from './gallery.js';
 import { PRESETS, MARLA, ruleFor, hasOpenStair } from './layout.js';
 import { planSVG } from './svg.js';
-import { STYLES, STYLE_IDS, SITE_DEFAULT } from './styles.js';
+import { STYLES, SITE_DEFAULT } from './styles.js';
 import { parseRequest } from './nlp.js';
 import { understand, loadReader } from './nlu.js';
 import { parseShort, QUESTIONS } from './guide.js';
@@ -32,6 +32,7 @@ function load3D() {
     .catch(error => { engine = null; throw error; });
 }
 
+const STYLE_IDS=['timber','garden','courtyard','modern'];
 const $ = (id) => document.getElementById(id);
 const S = { seen: new Set(), seenUp: new Set(), plot: null, beds: 3, layouts: [], sel: null, upperLayouts: [], up: null, style: null, viewer: null };
 if (/[?&]debug3d/.test(location.search)) window.__S = S;                  // for tests
@@ -84,7 +85,7 @@ function readPlot() {
   refreshForms();
   return { w, d };
 }
-for (const st of Object.values(STYLES)) $('startStyle').add(new Option(st.name, st.id));
+for (const st of STYLE_IDS.map(id=>STYLES[id])) $('startStyle').add(new Option(st.name, st.id));
 function chooseStyle(id) {
   S.wantStyle = STYLES[id] ? id : null;
   $('startStyle').value = S.wantStyle || '';
@@ -159,7 +160,8 @@ const sbFt = (id, std) => ($(id).value !== '' && !Number.isNaN(+$(id).value) ? t
 function renderPlotPreview() {
   const w = +$('pw').value, d = +$('pd').value, host = $('plotpreview');
   if (!host || !(w > 0 && d > 0)) return;
-  const r = ruleFor(w, d), side = Math.min(w / 2 - 1, sbFt('psbs', r.side)), front = sbFt('psbf', r.front), rear = sbFt('psbb', r.rear);
+  const full=!$('widthRow').hidden && $('footprint').value==='wide';
+  const r = ruleFor(w, d), side = full?0:Math.min(w / 2 - 1, sbFt('psbs', r.side)), front = sbFt('psbf', full?3:r.front), rear = sbFt('psbb', full?3:r.rear);
   const k = Math.min(230 / w, 250 / d), pw = w * k, ph = d * k, ox = (300 - pw) / 2 + 8, oy = 34;
   const bx = ox + side * k, by = oy + rear * k, bw = Math.max(0, (w - 2 * side) * k), bh = Math.max(0, (d - front - rear) * k);
   const gate = Math.min(8, w * 0.4) * k, gx = ox + pw / 2 - gate / 2, H = oy + ph + 46;
@@ -180,6 +182,7 @@ function renderSummary() {
   const beds = two ? `${+$('pb').value + +$('pup').value} beds (${+$('pb').value} down, ${+$('pup').value} up)` : `${+$('pb').value} bed`;
   const bits = [PRESETS.find(p=>p.w===w && p.d===d)?.label || `${((w * d) / MARLA).toFixed(1)} marla`, `${fmtLen(w)} &times; ${fmtLen(d)}`, two ? 'two floors' : 'one floor', beds, `${cars} car${cars > 1 ? 's' : ''}`];
   el.innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
+  syncBrief();
   renderPlotPreview();
 }
 onFormChange(renderSummary);
@@ -273,7 +276,7 @@ function questions() {
   const cars = +$('pcars').value || 0, porchOn = $('pporch').value !== 'no';
   const rule = ruleFor(w, d), marla = Math.round((w * d) / MARLA * 10) / 10;
   const qs = [];
-  if (cars >= 1) {
+  if (cars >= 1 && ($('widthRow').hidden || $('footprint').value!=='wide')) {
     const front = toFt(+$('psbf').value) || rule.front, front0 = front;
     const bays = porchOn ? (w - 3 >= 26 ? 3 : w - 3 >= 18 ? 2 : w - 3 >= 10 ? 1 : 0) : 0, lawn = front0 >= 9.5 && $('plawn').value !== 'no' ? Math.max(0, Math.floor((w - 1) / 15)) : 0, inside = Math.max(1, bays + lawn);
     if (cars > inside) qs.push({ id: 'cars-room', kind: 'note', text: `${inside} of the ${cars} cars park inside the plot; the rest park outside the gate.`, opts: [{ label: `Only ${inside} car${inside > 1 ? 's' : ''}`, apply: () => setField('pcars', inside) }] });
@@ -561,6 +564,7 @@ const setShown = (el, on) => { el.style.display = on ? '' : 'none'; };
 // It is only taken away if the model that arrives turns out not to know two-storey houses.
 function syncFloors() {
   const two = floors() === 2;
+  $('unitRow').hidden=!two;
   $('bedSplit').hidden=!two; $('upperBrief').hidden=!two;
   $('roomhelp').textContent = two ? 'Set both floors below. The four-bedroom presets are optional.' : 'Use + and − for room counts. Select the extras you want to include.';
   setShown($('pupl'), two); setShown($('pupbl'), two); setShown($('pterrl'), two);
@@ -575,15 +579,60 @@ function syncFloors() {
   });
   sel.value = ub;
   readPlot();
+  syncBrief();
 }
-for(const btn of document.querySelectorAll('[data-down]')) btn.onclick=()=>{
-  const down=Number(btn.dataset.down);
+function syncBrief(){
+  const two=floors()===2, down=+$('pb').value, total=down+(two?+$('pup').value:0);
+  const w=+$('pw').value,d=+$('pd').value;
+  const wide=two && w>=27 && w<=32 && d>=49 && d<=54 && (w*d<=1580 || w===30);
+  $('widthRow').hidden=!wide;
+  $('sideField').hidden=w*d<=1580;
+  $('totalBeds').replaceChildren(...Array.from({length:10},(_,i)=>new Option(String(i+1),String(i+1))));
+  $('totalBeds').value=total;
+  $('splitChoice').replaceChildren();
+  for(let n=Math.max(1,total-4);n<=Math.min(6,total-1);n++){
+    $('splitChoice').add(new Option(n+' ground · '+(total-n)+' first',String(n)));
+  }
+  $('splitChoice').value=down;
+  if(!wide || ![1,2].includes(down) || ![2,3].includes(total-down)) $('footprint').value='standard';
+  else if(!$('footprint').dataset.chosen) $('footprint').value='wide';
+  $('bayRow').hidden=!wide || $('footprint').value!=='wide' || +$('pcars').value<2;
+  $('carCount').value=String(Math.max(1,+$('pcars').value));
+  const msg=[];
+  if(two && $('unitMode').value==='portions' && down!==total-down) msg.push('For equal portions, choose an even split.');
+  if(wide && $('footprint').value==='wide'){
+    msg.push('No side gaps · verify local coverage limits.');
+    const capacity=$('bayMode').value==='double'?2:1;
+    if(+$('pcars').value>capacity) msg.push(capacity+' covered. Extra cars need off-site parking.');
+  }
+  $('splitNote').textContent=msg.join(' ');
+}
+$('totalBeds').onchange=()=>{
+  const total=+$('totalBeds').value;
   userBeds=true;
+  const two=total>1 && (total>=3||floors()===2);
+  $('pfloors').value=two?'2':'1';
+  const down=two?Math.max(total-4,$('unitMode').value==='family'?Math.max(1,total-3):Math.floor(total/2)):total;
   $('pb').value=down;
-  $('pup').value=4-down;
+  if(two) $('pup').value=total-down;
   syncFloors();
-  $('splitNote').textContent=down+' downstairs and '+(4-down)+' upstairs requested. Check the bedroom totals on each plan.';
 };
+$('splitChoice').onchange=()=>{
+  userBeds=true;
+  $('pb').value=$('splitChoice').value;
+  $('pup').value=+$('totalBeds').value-+$('pb').value;
+  syncFloors();
+};
+$('carCount').onchange=()=>{ $('pcars').value=$('carCount').value; $('pcars').dispatchEvent(new Event('change',{bubbles:true}));syncBrief(); };
+$('bayMode').onchange=syncBrief;
+$('footprint').onchange=()=>{$('footprint').dataset.chosen='yes';renderSummary();renderAdvice();};
+$('unitMode').onchange=()=>{
+  const mode=$('unitMode').value;
+  $('pstairs').value=mode==='family'?'inside':mode==='portions'?'separate':'auto';
+  if(mode==='portions' && $('extraSpace').value==='atrium') $('extraSpace').value='auto';
+  syncFloors();
+};
+$('pstairs').addEventListener('change',()=>{$('unitMode').value='auto';syncBrief();});
 $('pfloors').addEventListener('change', syncFloors);
 $('pup').addEventListener('change', syncFloors);
 // washrooms: one per bedroom + a guest washroom, + a common one off the lounge above 6 marla (same as max_baths)
@@ -620,6 +669,8 @@ function validateRequest() {
   if (d < 30 || d > 200) return 'Plot depth should be between 30 and 200 ft.';
   const marla = (w * d) / MARLA;
   if (marla < 3 || marla > 60) return 'Naqsha plans plots from 3 marla to 3 kanal.';
+  if(floors()===2 && $('unitMode').value==='portions' && $('extraSpace').value==='atrium')
+    return 'A double-height lounge connects both floors. Choose Single family or change Extra space.';
   const cap = maxBedsFor(w, d);
   if (cap === 0) return marla <= 6
     ? `${w} x ${d} ft leaves too little depth for a house after the front and back open spaces. A single floor needs a plot at least 31 ft deep.`
@@ -650,7 +701,7 @@ async function generate(regen, btnId) {
   S.note = '';
   let layouts = [], failure = '';
   try {
-    await preloadModel();                                        // after a failed download this starts it again
+    if(!S.prefs.fullWidth) await preloadModel();
     waitingBtn = null;
     let shownPct = 0;                                           // the percentage never goes back when the model is asked again with fewer preferences
     const status = (msg) => {
@@ -663,6 +714,8 @@ async function generate(regen, btnId) {
     const draft = (prefs) => modelLayouts(S.plot, prefs, status,
       { exclude: regen ? S.seen : new Set(), temperature: regen ? 0.95 : 0.85, n: regen ? 24 : 18 });
     layouts = await draft(S.prefs);
+    if(!layouts.length && S.prefs.fullWidth) failure='This full-width layout needs 1 or 2 bedrooms downstairs and 2 upstairs, or 3 upstairs for a single family. Try standard setbacks for other arrangements.';
+    else if(!layouts.length && S.prefs.unit==='portions') failure='Separate portions need private stairs and an upstairs kitchen. Try 2 bedrooms upstairs, a front terrace and standard setbacks.';
     // nothing valid for the exact request: ask the model again with fewer preferences, and say which one was dropped
     const { beds, baths, focus, porch, family = 'any' } = S.prefs;
     const bigger = { bedrooms: 'bedrooms', lounge: 'hall', kitchen: 'kitchen' }[focus];
@@ -695,8 +748,10 @@ async function generate(regen, btnId) {
     const passes = (L) => L.checks.every((c) => L.review.checks.includes(c) || c.level === 'ok' || (ownOpen && /coverage|natural light|ventilation/i.test(c.title)));
     const perfect = (ls) => ls.some(passes);
     for (const [prefs, note] of relax) {
+      if(S.prefs.unit==='portions'||S.prefs.fullWidth) break;
       // a two-storey ground floor must pass every rule (the first floor is drafted over it): a near miss is not kept
       // while a step down (a bedroom fewer here, which can go upstairs) still might pass
+      if (layouts[0]?.plan.linked) break;
       if (layouts.length && (S.prefs.storeys !== 2 || perfect(layouts))) break;
       const next = await draft(prefs);
       if (next.length && (!layouts.length || perfect(next))) { layouts = next; S.note = note; }
@@ -734,14 +789,15 @@ async function generate(regen, btnId) {
   btn.textContent = label;
   hint();
   if (!layouts.length) {
+    if($('planPanel').open) $('planPanel').close();
     const msg = failure || (regen ? 'No new layout passed the checks this time. Press Regenerate again.'
       : `The model could not draft a layout that passes the checks for ${S.plot.w} x ${S.plot.d} ft with ${S.beds} bedroom${S.beds > 1 ? 's' : ''}. Try fewer bedrooms or washrooms, or another plot size.`);
-    if (regen) { S.note = msg; renderLayouts(); } else { $('formerr').textContent = localize(msg); $('formerr').hidden = false; }
+    if (regen || btnId==='regen') { S.note = msg; renderLayouts(); } else { $('formerr').textContent = localize(msg); $('formerr').hidden = false; }
     return;
   }
   layouts.forEach((L) => S.seen.add(L.text));
   // none passes every rule: say so plainly, and point to the fix (two floors hold more bedrooms on the same plot)
-  if (layouts.every((L) => !L.checks.every((c) => c.level === 'ok' || (S.prefs.setbacks && Object.keys(S.prefs.setbacks).length && /coverage|natural light|ventilation/i.test(c.title))))) {
+  if (!layouts[0].plan.linked && layouts.every((L) => !L.checks.every((c) => c.level === 'ok' || (S.prefs.setbacks && Object.keys(S.prefs.setbacks).length && /coverage|natural light|ventilation/i.test(c.title))))) {
     const two = S.prefs.storeys !== 2 && knowsStoreysNow;
     S.note = `${S.note ? `${S.note} ` : ''}None of these passes every rule (see the rule check of each layout).${two ? ` ${S.beds} bedrooms are tight on one floor of ${S.plot.w} x ${S.plot.d} ft: choose 2 floors to fit them.` : ' Try fewer bedrooms or washrooms.'}`;
   }
@@ -753,17 +809,18 @@ async function generate(regen, btnId) {
 
 /** Everything the form asks for, as the planner wants it. Store and study are never drafted: they are not offered. */
 function readPrefs() {
-  const sbv = (id) => { const v = $(id).value.trim(); return v === '' ? undefined : Math.max(0, toFt(+v)); };
+  const sbv = (id) => { if(id==='psbs' && $('sideField').hidden) return undefined; const v = $(id).value.trim(); return v === '' ? undefined : Math.max(0, toFt(+v)); };
   const setbacks = Object.fromEntries(Object.entries({ front: sbv('psbf'), rear: sbv('psbb'), side: sbv('psbs') }).filter(([, v]) => Number.isFinite(v)));
-  const extra=$('extraSpace').value;
+  const extra=$('extraSpace').value==='auto' && floors()===2 && $('unitMode').value==='family' && +$('pw').value>=35
+    ?'atrium':$('extraSpace').value;
   const keepUtility=extra==='store'||(extra==='auto' && +$('pw').value*+$('pd').value>=2200);
   const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(keepUtility?[]:['store', 'study']))];
-  return { extra, priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
+  return { wideBay:!$('bayRow').hidden && $('bayMode').value==='double',fullWidth:!$('widthRow').hidden && $('footprint').value==='wide', unit:floors()===2?$('unitMode').value:'auto', extra, priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
     setbacks: Object.keys(setbacks).length ? setbacks : null, entrance: $('pentr').value, stairs: $('pstairs').value,
     lawn: $('plawn').value, omit, guestBath: $('pgbath').value,
     storeys: floors(), upBeds: +$('pup').value, upBaths: +$('pupbaths').value, terrace: $('pterr').value, upDrawing: $('pupdraw').value === 'yes', upOver: $('pupover').value === 'yes' };
 }
-const GROUND = ['extra','priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
+const GROUND = ['wideBay','fullWidth','unit','extra','priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
 const FIRST = ['upBeds', 'upBaths', 'terrace', 'upDrawing', 'upOver'];
 const same = (a, b, keys) => keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
@@ -839,10 +896,21 @@ function layoutCard(L) {
     maxW:350,maxH:470,landscape:!narrowPlans.matches};
   const sheet=(floor,title)=>{
     const baths=floor.rooms.filter(r=>r.type.endsWith('bath')).length;
-    return `<figure><figcaption>${title} · ${floor.beds} bed${floor.beds===1?'':'s'} · ${baths} bath${baths===1?'':'s'}</figcaption>${planSVG(floor,opts)}</figure>`;
+    const swap=floor===U && L.uppers.length>1 ? `<button class="upperSwap" type="button" aria-label="Next first floor">Option ${(L.upPick??0)+1}/${L.uppers.length} →</button>`:'';
+    return `<figure><figcaption>${title} · ${floor.beds} bed${floor.beds===1?'':'s'} · ${baths} bath${baths===1?'':'s'} ${swap}</figcaption>${planSVG(floor,opts)}</figure>`;
   };
   return sheet(L,'Ground')+(U?sheet(U,'First'):'');
 }
+$('layouts').onclick=e=>{
+  if(!e.target.closest('.upperSwap')) return;
+  const g=S.sel;
+  g.upPick=((g.upPick??0)+1)%g.uppers.length;
+  S.up=null;
+  const card=$('layouts').children[S.layouts.indexOf(g)];
+  card.innerHTML=layoutCard(g);
+  syncPreview();
+  card.querySelector('.upperSwap')?.focus({preventScroll:true});
+};
 function syncPreview(){
   const L=S.sel;
   if(!L) return;
@@ -862,10 +930,12 @@ function syncPreview(){
   }
   const warnings=[L,U].filter(Boolean).flatMap(f=>f.checks.filter(c=>c.level!=='ok'));
   const changed=S.note || L.upNote || warnings.length;
-  $('planInfo').textContent=changed?'⚠ Review':'Details';
+  const galleryNote=S.prefs.extra==='atrium' && U ? (U.gallery?'Double-height lounge':'Insufficient clearance for double height'):'';
+
+  $('planInfo').textContent=L.plan.linked?'⚠ Coverage':changed?'⚠ Review':'Details';
   $('planInfo').title=changed?[S.note,L.upNote,...warnings.map(c=>c.title)].filter(Boolean).join(' · '):'Areas and checks';
   $('planInfo').classList.toggle('flag',!!changed);
-  $('s2sub').textContent=localize([S.note,L.upNote].filter(Boolean).join(' '));
+  $('s2sub').textContent=localize([galleryNote,S.note,L.upNote].filter(Boolean).join(' '));
   $('planSummary').textContent=[L.tag,L.review.summary,U&&terraceTag(U),...warnings.map(c=>c.title+' — '+c.detail)].filter(Boolean).join(' · ');
 }
 $('compareFurniture').onchange=()=>{
@@ -1040,7 +1110,7 @@ async function withUppers(layouts, btn) {
     }
     if (!r.layouts.length) continue;
     Object.assign(L, { uppers: r.layouts, upNote: r.note, upKey: upKeyOf(L), upTerrace: S.prefs.terrace });
-    L.upPick=L.plan.familyCourt ? pairs.length % r.layouts.length : 0;
+    L.upPick=L.plan.unit ? L.plan.scheme % r.layouts.length : L.plan.familyCourt ? pairs.length % r.layouts.length : 0;
     pairs.push(L);
   }
   return pairs;
@@ -1125,7 +1195,7 @@ function drawPair(host = $('pair')) {
   host.innerHTML = half('Ground floor', S.sel) + half('First floor', S.up);
 }
 function renderUpper() {
-  $('usub').textContent = localize(`Over the ${S.sel.beds}-bedroom ground floor, the stairs come up in the same place. Drafted by the Naqsha model and rule-checked. The open roof of the floor below, where the first floor does not cover it, is the terrace.${S.upNote ? ` ${S.upNote}` : ''}`);
+  $('usub').textContent = localize(`Stairs align with the ground floor.${S.upNote ? ` ${S.upNote}` : ''}`);
   refreshForms(); hint();
   const host = $('ulayouts');
   host.innerHTML = '';
@@ -1191,6 +1261,7 @@ function featureFront(img) {
   canvas.setAttribute('aria-label',name+' elevation');
   $('frontName').textContent=name+' · '+STYLES[S.style].blurb;
   $('frontFocus').hidden=false;
+  $('finishOptions').hidden=false;
 }
 function drawStyleCards() {
   previews?.disconnect();
@@ -1338,6 +1409,7 @@ $('allFronts').onclick=()=>{
   $('prevFront').disabled=$('nextFront').disabled=all;
 };
 function renderStyles() {
+  $('finishOptions').hidden=true; $('finishOptions').open=false;
   $('s3back').dataset.go = '2';
   $('pair3').hidden = !S.up;
   if (S.up) drawPair($('pair3'));

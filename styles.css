@@ -870,7 +870,7 @@ footer { color: var(--ink-soft); }
  .editor-actions .btn { min-height:42px;flex:auto; }
 }
 .splitOptions { display:flex;flex-wrap:wrap;gap:8px;margin:8px 0; }
-#bedSplit { padding:12px 0;border-bottom:1px solid var(--line);margin-bottom:16px; }
+#bedSplit {padding:0}
 #bedSplit .btn { min-height:42px;flex:1 1 118px; }
 #extraSpace { max-width:100%;min-width:0; }
 
@@ -934,7 +934,7 @@ main:has(#s2:not([hidden])) {padding-block:0}
 #closeZoom {position:sticky;top:8px;left:90%;z-index:2}
 #planZoom figure {margin:8px auto;min-width:530px;max-width:780px}
 #planZoom svg {width:100%}
-#s1 #roomhelp,#s1 #splitNote,#bedSplit>.swlabel {display:none}
+#s1 #roomhelp,#bedSplit>.swlabel {display:none}
 .briefMore {margin-top:10px;font-size:.89rem}
 .briefMore summary {cursor:pointer;font-weight:600;color:var(--accent);padding:5px 0}
 #s1 .s1grid {display:block}
@@ -1015,3 +1015,21 @@ body:has(#s2:not([hidden])) footer {display:none}
  #s1 .sumline span:nth-child(2),#s1 .sumline span:nth-child(3) {display:none}
  #s1 .briefFloor h4 {margin-bottom:4px}
 }
+
+.unitRow:not([hidden]) {display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0;font-weight:600}
+.unitRow select {min-width:0;flex:1;font-size:13px;padding:8px}
+
+.upperSwap {border:none;border-radius:8px;padding:7px 10px;margin-left:5px;font:inherit;font-size:13px;background:#e1f4ee;color:#075f50;cursor:pointer}
+@media(max-width:420px){#layouts figcaption,.upperSwap {font-size:12px}}
+
+#s1 [hidden],#s3 [hidden]{display:none!important}
+#blk-house .unitRow:not([hidden]){display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;margin:7px 0}
+#blk-house .unitRow select{width:100%;height:40px;font-size:14px}
+#s1 #ffhost .step2[data-k=cars]{display:none}
+#s1 #ffhost .ffsteps{grid-template-columns:1fr 1fr}
+#s3 .dsplit {display:block}
+#s3 .conceptLinks,#s3 #pair3,#s3 #allFronts{display:none}
+#finishOptions {position:static;margin:12px 0}
+#finishOptions summary {cursor:pointer;font-weight:600;padding:12px}
+#splitNote:empty {display:none}
+@media(max-width:520px){#blk-house .unitRow:not([hidden]){grid-template-columns:92px minmax(0,1fr);font-size:12px}#blk-house .unitRow select{font-size:12px}}

@@ -44,6 +44,17 @@ export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = t
   for (const r of order) {
     o += `<rect data-room="${r.id}" x="${X(r.x)}" y="${Y(r.z + r.d)}" width="${r.w * s}" height="${r.d * s}" fill="${FILL[r.type]}" stroke="${INK}" stroke-width="${r.parent ? 1.1 : 1.8}"/>`;
   }
+  if(L.plan?.linked){
+    const stair=L.rooms.find(r=>r.type==='stairs');
+    if(stair){
+      const dir=L.plan.unit==='portions'?1:-1;
+      const x=a=>X(stair.x+a), y=a=>Y(stair.z+(dir>0?a:stair.d-a));
+      o+='<g stroke="#647d82" stroke-width=".75" fill="none">';
+      for(let i=0;i<=4;i++) o+=`<path d="M${x(i*.875)} ${y(0)}V${y(3.4)}"/>`;
+      for(let i=0;i<=14;i++) o+=`<path d="M${x(3.5)} ${y(3.4+i*11.4/14)}H${x(7)}"/>`;
+      o+=`<path stroke="#066955" stroke-width="1.6" d="M${x(.3)} ${y(1.7)}H${x(5.25)}V${y(15.6)}m-4 ${dir*6}l4 ${-dir*6} 4 ${dir*6}"/></g>`;
+    }
+  }
   if (furniture && L.furniture) o += furnitureSVG(L.furniture.filter(i=>i.room!==L.gallery?.upper && i.room!==L.play), frame);
   if(L.gallery) {
     const g=L.gallery;

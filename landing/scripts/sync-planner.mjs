@@ -4,7 +4,7 @@
 import { cpSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -13,7 +13,10 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const f of ['index.html', 'styles.css']) cpSync(join(root, f), join(out, f));
 for (const d of ['js', 'models', 'vendor', 'fonts', 'assets']) {
-  if (existsSync(join(root, d))) cpSync(join(root, d), join(out, d), { recursive: true, filter: (p) => !p.endsWith('.fp32.onnx') });
+  if (existsSync(join(root, d))) cpSync(join(root, d), join(out, d), { recursive: true, filter: (p) => {
+    if (dirname(p) === join(root,'assets','cars')) return ['bmw-m4.web.glb','ferrari.glb','License.txt'].includes(basename(p));
+    return !p.endsWith('.fp32.onnx');
+  } });
 }
 // The photo reader is optional. Avoid a missing model request on every production visit.
 if (!['planreader.json', 'planreader.onnx'].every(file => existsSync(join(out, 'models', file)))) {

@@ -245,3 +245,64 @@ test('three ground programmes have distinct room zones and accessible paired flo
     assert.equal(zones.size,3);
   }
 });
+
+import {unitGrounds,unitUppers} from '../js/modelplans.js';
+test('30 by 50 keeps a full guest room and different first floor programmes',()=>{
+  const grounds=unitGrounds({w:30,d:50},{unit:'family',beds:1,baths:2,cars:2});
+  assert.equal(grounds.length,3);
+  for(const g of grounds){
+    const drawing=g.rooms.find(r=>r.type==='drawing');
+    assert.equal(drawing.w*drawing.d,156);
+    assert.ok(g.openings.some(o=>o.room==='stairs' && o.to==='lobby'));
+    const options=unitUppers(g,2);
+    assert.equal(options.length,3);
+    assert.equal(new Set(options.map(l=>l.rooms.filter(r=>['study','bed'].includes(r.type)).map(r=>r.type+r.z).sort().join('/'))).size,3);
+    for(const u of unitUppers(g,3)) assert.equal(u.beds,3);
+  }
+});
+test('separate portions have independent entries, kitchens and aligned terrace landings',()=>{
+  for(const plot of [{w:25,d:45},{w:30,d:50},{w:35,d:65}]){
+    const homes=unitGrounds(plot,{unit:'portions',beds:2,baths:3,cars:1});
+    assert.ok(homes.length);
+    for(const g of homes){
+      assert.ok(!g.links.some(pair=>pair.includes('stairs') && !pair.includes('outside')));
+      const uppers=unitUppers(g,2);
+      assert.ok(uppers.length);
+      for(const u of uppers){
+        assert.ok(hasOpenStair(g,u));
+        for(const l of [g,u]){
+          assert.ok(l.rooms.some(r=>r.type==='kitchen'));
+          assert.deepEqual(l.review.missed,[]);
+          assert.deepEqual(l.review.through,[]);
+        }
+      }
+    }
+  }
+});
+
+import {modelLayouts,upperLayouts} from '../js/modelplans.js';
+test('full width schemes retain real beds, a fitted kitchen and the requested parking trade-off',async()=>{
+  for(const unit of ['family','portions']) for(const wideBay of [false,true]){
+    const beds=unit==='family'?1:2,upBeds=4-beds;
+    const gs=await modelLayouts({w:30,d:50},{fullWidth:true,storeys:2,unit,beds,upBeds,baths:beds+1,wideBay,cars:2});
+    assert.ok(gs.length>=2);
+    for(const g of gs){
+      assert.equal(g.B.w,30);
+      assert.equal(g.B.z,3);
+      assert.equal(g.open.find(p=>p.type==='porch').w,wideBay?23:10);
+      assert.equal(g.rooms.some(r=>r.type==='drawing'),!wideBay);
+      const us=await upperLayouts(g,{beds:upBeds});
+      assert.ok(us.length);
+      const u=us[0];
+      assert.equal(u.rooms.some(r=>r.type==='kitchen'),unit==='portions');
+      assert.equal(u.rooms.some(r=>r.type==='drawing'),unit==='portions');
+      for(const l of [g,u]){
+        assert.equal(l.furniture.filter(f=>['bedKing','bedQueen'].includes(f.k)).length,l.beds);
+        if(l.rooms.some(r=>r.type==='kitchen')) for(const k of ['sink','fridge','stove'])
+          assert.ok(l.furniture.some(f=>f.k===k),unit+' '+l.id+' needs '+k);
+        assert.deepEqual(l.review.missed,[]);
+        assert.deepEqual(l.review.through,[]);
+      }
+    }
+  }
+});

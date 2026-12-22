@@ -73,7 +73,7 @@ function furnishRoom(room, L, ops) {
   // ---- doors and windows on this room's walls; the washroom of a bedroom is a block inside it
   const addZone = (o, c, at, w, kind) => {
     let z = null, into = null;
-    const swing = kind === 'window' ? 1 : isBath ? 1.7 : Math.max(2.7, w + 0.2), m = 0.1;
+    const swing = kind === 'window' ? 1 : kind==='opening'?1.5:isBath ? 1.7 : Math.max(2.7, w + 0.2), m = 0.1;
     if (o === 'h') {
       if (at < R.x0 - 0.1 || at > R.x1 + 0.1) return;
       if (eq(c, R.z0)) { z = { x0: at - w / 2 - m, x1: at + w / 2 + m, z0: R.z0, z1: R.z0 + swing }; into = [0, 1]; }
@@ -89,7 +89,7 @@ function furnishRoom(room, L, ops) {
       : { z0: at - w / 2, z1: at + w / 2, x0: into[0] > 0 ? R.x0 : R.x1 - 1.2, x1: into[0] > 0 ? R.x0 + 1.2 : R.x1 };
     (kind === 'window' ? windows : doors).push({ ...z, o, c, at, w, into, core });
   };
-  for (const op of ops) addZone(op.o, op.c, op.at, op.w, op.kind === 'window' ? 'window' : 'door');
+  for (const op of ops) addZone(op.o, op.c, op.at, op.w, op.kind);
   const att = room.att;
   if (att) {                                                     // a bedroom's own washroom takes a corner; its door needs room to swing
     blockers.push({ x0: att.x - 0.1, x1: att.x + att.w + 0.1, z0: att.z - 0.1, z1: att.z + att.d + 0.1 });
@@ -371,6 +371,31 @@ function furnishRoom(room, L, ops) {
 
   // Kitchen: counters in runs along the walls, the sink where a window is, the hob with a hood, the fridge at the end.
   function kitchen() {
+    // A short galley with an open east edge. Keep the window above the sink
+    // and leave the entire approach from the lounge unobstructed.
+    if(room.w>=8.9 && room.d>=7.9 && room.d<=11 &&
+      doors.length===1 && doors[0].o==='v' && eq(doors[0].c,R.x1) &&
+      windows.every(w=>w.o==='h' && eq(w.c,R.z0))){
+      const x=inner.x0, z=inner.z0, end=inner.z1;
+      const line=[
+        ['fridge',x+1.2,end-1.3,1,0,2.6],
+        ['stove',x+1.05,z+3.25,1,0,2.2],
+        ['sink',x+4.1,z+1.05,0,1,2.4],
+        ['counter',x+1.45,z+1.05,0,1,2.9],
+        ['counter',x+6.05,z+1.05,0,1,1.5]
+      ];
+      const saved=items.length;
+      for(const [cat,cx,cz,fx,fz,w] of line){
+        const fp=rectOf(cx,cz,fx,fz,w,CAT[cat].d);
+        if(!free(fp,{tall:cat==='fridge'})) break;
+        const piece=commit(cat==='counter'?'kcounter':cat,cx,cz,fx,fz,{cat,w});
+        if(!piece) break;
+        if(cat==='stove') behind(piece,'hood',{cat:'hood',y:5.2,w});
+        if(cat==='counter' && !windows.some(win=>overlap(win,fp))) behind(piece,'kupper',{cat:'upper',y:4.8,w});
+      }
+      if(['fridge','sink','stove'].every(k=>items.some(f=>f.k===k))) return;
+      items.length=saved;
+    }
     // Fit the tall unit first. Leave a working aisle and keep glazing clear.
     const fridge=onWall('fridge',{clear:2.6,score:(s,fp)=>{
       const aisle=frontZone(fp,s.fx,s.fz,2.6);

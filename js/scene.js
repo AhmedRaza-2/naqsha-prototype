@@ -171,7 +171,9 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   if (lk && furniture) setFurnitureLook(lk);
   const { w: W, d: D } = L.plot;
   const { B, rule } = L;
-  const outdoor=hasOpenStair(L,U);
+  const linked=!!(L.plan?.linked && U?.plan?.linked);
+  const outdoor=!linked && hasOpenStair(L,U);
+  const shafts=linked?(L.open||[]).filter(p=>p.type==='courtyard'):[];
   const atrium=site.extra==='atrium'?galleryOpening(L,U):null;
 
   const scene = new THREE.Scene();
@@ -416,7 +418,9 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     for (const r of L.rooms) {
       if(outdoor && r.type==='stairs') continue;
       addEdge(hl, r.z, r.x, r.x + r.w); addEdge(hl, r.z + r.d, r.x, r.x + r.w);
-      addEdge(vl, r.x, r.z, r.z + r.d); addEdge(vl, r.x + r.w, r.z, r.z + r.d);
+      if(!(linked && r.type==='stairs' && (!upper && L.plan.sepStairs || upper && L.plan.unit==='portions')))
+        addEdge(vl, r.x, r.z, r.z + r.d);
+      addEdge(vl, r.x + r.w, r.z, r.z + r.d);
     }
     const merge = (iv) => {
       iv.sort((a, b) => a[0] - b[0]);
@@ -764,7 +768,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     });
     // a ceiling under every slab (the roof's underside), so rooms look finished from inside
     for (const r of L.rooms) if (!r.parent) {
-      if(outdoor && r.type==='stairs') continue;
+      if((outdoor || linked && !upper) && r.type==='stairs') continue;
       const cut=!upper && atrium?.lower===r.id;
       const recessed=furniture && !cut && ['lounge','drawing','dining','bed'].includes(r.type) && Math.min(r.w,r.d)>8;
       for(const p of cutPanels(r,[cut && atrium])) {
@@ -862,7 +866,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     const [z0, z1] = grow(sr.z, sr.z + sr.d, alongX ? MUM.short : MUM.long, cz, RB.z + m, RB.z + RB.d - m);
     return { x0, x1, z0, z1, rb: RB, sr };
   };
-  const mum = outdoor ? null : mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
+  const mum = outdoor || linked ? null : mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
 
   // ---------- roof ----------
   // slab over a storey (with a stairwell hole when the storey above reaches it), a parapet round it, a cornice, a water tank
@@ -897,7 +901,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       if (hi > cur + 0.3) out.push([cur, hi]);
       return out.map(([a, b]) => [near(a, lo + ov) || a <= lo + ov + 0.01 ? lo : a, near(b, hi - ov) || b >= hi - ov - 0.01 ? hi : b]);
     };
-    for(const p of cutPanels({x:x0,z:z0,w:x1-x0,d:z1-z0},[hole,!top && atrium])) {
+    for(const p of cutPanels({x:x0,z:z0,w:x1-x0,d:z1-z0},[hole,!top && atrium,...shafts])) {
       box(parent,p.x,p.x+p.w,y,y+SLAB,p.z,p.z+p.d,m);
     }
     box(parent, x0 - 0.15, x1 + 0.15, y - 0.05, y + SLAB + 0.05, z0 - 0.15, z0, mTrim);     // slab edge band (front)
@@ -955,7 +959,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     }
     curColl = roofColliders;
     const roofBox=outdoor ? {...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d} : U.B;
-    roofOf(roofBox, STOREY + H, roofG, 2.6, !outdoor && upStairs && site.roof !== 'hip' ? upStairs : null, true);      // the stairs go on up through the roof slab
+    roofOf(roofBox, STOREY + H, roofG, 2.6, !linked && !outdoor && upStairs && site.roof !== 'hip' ? upStairs : null, true);      // the stairs go on up through the roof slab
     curColl = colliders;
     // a guard wall round the terrace edge keeps walkers on the slab
     upperColliders.push({ x0: B.x - 2, x1: B.x - 0.4, z0: B.z - 2, z1: B.z + B.d + 2 }, { x0: B.x + B.w + 0.4, x1: B.x + B.w + 2, z0: B.z - 2, z1: B.z + B.d + 2 },
@@ -982,7 +986,63 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     // a turning stair (two flights side by side, a landing at the far end: 9 steps of 7 in with 9 in treads in each) when the room is 6.5 ft wide or more
     // and 12.5 ft long or more, and both doors are at the same end
     const doorMid = (d, sp) => (d ? (sp[0] + sp[1]) / 2 : null), gm = doorMid(gd, gS), um = doorMid(ud, uS);
+    // Four transverse treads, a square landing, then one run along the boundary.
+    // Use the same local coordinates for the mesh and walking surface.
+    const cornerFlight=()=>{
+      const dir=L.plan.sepStairs?1:-1;
+      const start=dir>0?sr.z:sr.z+len;
+      const z=u=>start+dir*u;
+      const timber=texMat('oak',{roughness:0.38},3);
+      const steel=mat('#292927',{metalness:0.62,roughness:0.3});
+      const block=(a,b,c,d,y,h,m)=>box(stairsG,sr.x+a,sr.x+b,y,y+h,Math.min(z(c),z(d)),Math.max(z(c),z(d)),m,false);
+      const rise=STOREY/18, tr=(len-6.6)/14;
+      const step=(a,b,c,d,y)=>{
+        block(a,b,c,d,y-0.16,0.16,timber);
+        block(a+0.09,b-0.09,c+0.09,d-0.09,y-0.24,0.08,steel);
+      };
+      for(let i=0;i<4;i++) step(i*0.875,(i+1)*0.875,0,3.4,(i+1)*rise);
+      step(3.5,wid,0,3.4,4*rise);
+      for(let i=0;i<14;i++) {
+        const u=3.4+i*tr;
+        step(3.5,wid,u,u+tr,(5+i)*rise);
+        block(3.52,3.61,u,u+0.08,(5+i)*rise,3,steel);
+      }
+      step(0,wid,len-3.2,len,STOREY);
+      const rail=(x0,u0,y0,x1,u1,y1)=>{
+        const a=new THREE.Vector3(sr.x+x0,y0,z(u0)),b=new THREE.Vector3(sr.x+x1,y1,z(u1));
+        const v=b.clone().sub(a);
+        const mesh=new THREE.Mesh(new THREE.BoxGeometry(v.length(),0.11,0.11),steel);
+        mesh.position.lerpVectors(a,b,0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),v.normalize());
+        stairsG.add(mesh);
+      };
+      for(const h of [1,2,3]){
+        rail(3.56,3.4,5*rise+h,3.56,len-3.2,STOREY+h);
+        rail(0,3.38,rise+h,3.56,3.38,5*rise+h);
+        rail(0,len-3.2,STOREY+h,3.56,len-3.2,STOREY+h);
+      }
+      for(const x of [0.1,1.75,3.5]){
+        block(x,x+0.07,3.33,3.4,rise*(1+x/0.875),3,steel);
+        block(x,x+0.07,len-3.28,len-3.2,STOREY,3,steel);
+      }
+      const barrier=(x0,x1,a,b)=>({x0:sr.x+x0,x1:sr.x+x1,z0:Math.min(z(a),z(b)),z1:Math.max(z(a),z(b)),k:'rail'});
+      const edge=barrier(0,3.52,3.4,len-3.2);
+      colliders.push(edge);upperColliders.push(edge);
+      if(dir>0){
+        upperColliders.push(barrier(0,0.12,0,len));
+        for(const h of [1,2,3]) rail(0.08,0,STOREY+h,0.08,len,STOREY+h);
+        for(let u=0;u<len;u+=3) block(0.04,0.12,u,u+0.08,STOREY,3,steel);
+      }
+      const hxz=(x,p)=>{
+        const u=(p-start)*dir;
+        if(u<3.4) return Math.max(1,Math.min(4,1+Math.floor((x-sr.x)/0.875)))*rise;
+        return u>=len-3.2?STOREY:Math.min(18,5+Math.floor((u-3.4)/tr))*rise;
+      };
+      const outside=d=>d.o==='h'?{x:d.at,z:d.c+(d.c>sr.z+len/2?1.8:-1.8)}:{x:d.c-1.8,z:d.at};
+      return {room:sr,alongX:false,lo,len,wid,dir,n:18,hxz,hz:hxz,roofUp:false,entry:[outside(gd),outside(ud)]};
+    };
     const turned = (() => {
+      if(linked && gd && ud && wid===7 && len===18) return cornerFlight();
       if (!turningStair(sr) || gm == null || um == null || (gm < len / 2) !== (um < len / 2)) return null;
       const dir = gm < len / 2 ? 1 : -1, { u0, wf, ld, run } = stairPlan(sr);
       const n = Math.max(9, Math.min(11, Math.round(run / 0.8))), tr = run / n, half = STOREY / 2, stepH = half / n;     // nine steps of 7 in risers in each flight at the least, treads of 8 to 10 in
@@ -1180,7 +1240,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   // ---------- the way up to the roof ----------
   // A turning stair carries on with a second pair of flights (built with it). A straight stair turns back over itself: the way up is the
   // far half of the width and the way down is the near half, split by a wall, so the two are never the same place.
-  if (U && stairs && upStairs && site.roof !== 'hip' && !stairs.turn) {
+  if (U && stairs && upStairs && site.roof !== 'hip' && !linked && !stairs.turn) {
     const sr = upStairs, { alongX, len, dir, s0, s1, wid } = stairs, yR = STOREY + H + SLAB, rise = yR - STOREY, n2 = 16, tr = (s1 - s0) / n2;
     const mStep = st.floorLiving.startsWith('marble') ? texMat(st.floorLiving, { roughness: 0.35 }, 4) : mTrim;
     const span = (u0, u1) => (dir > 0 ? [u0, u1] : [len - u1, len - u0]);
@@ -1558,7 +1618,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       return false;
     };
     const doorX = mainDoor.o === 'h' ? mainDoor.at : mainDoor.c;
-    const autoCar = W*D>=2000 && (!porch || (porch.w>=8 && porch.d>=17.5)) ? 'bmw' : 'alto';
+    const autoCar = lightweight || W*D<2000 ? 'ferrari' : 'bmw';
     const kind = Object.hasOwn(CARS,site.car) ? site.car : autoCar;
     const hl = CARS[kind].l/2, hw = CARS[kind].w/2;
     const cands = [];
@@ -1580,7 +1640,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const dx = along ? hw : hl, dz = along ? hl : hw;
       return {x0:x-dx,x1:x+dx,z0:z-dz,z1:z+dz};
     };
-    const fits = (c) => { const b = boxOf(c); return !(outdoor && b.x1>stairsRoom.x-0.6 && b.x0<stairsRoom.x+stairsRoom.w+0.6 && b.z1>0 && b.z0<stairsRoom.z+stairsRoom.d) && b.x0 > 0.2 && b.x1 < W - 0.2 && b.z0 > 0.4 && !colliders.some((o) => o.x0 < b.x1 && o.x1 > b.x0 && o.z0 < b.z1 && o.z1 > b.z0); };
+    const fits = (c) => { const b = boxOf(c); return !(linked && stairsRoom && b.x1>stairsRoom.x && b.z1>stairsRoom.z) && !(outdoor && b.x1>stairsRoom.x-0.6 && b.x0<stairsRoom.x+stairsRoom.w+0.6 && b.z1>0 && b.z0<stairsRoom.z+stairsRoom.d) && b.x0 > 0.2 && b.x1 < W - 0.2 && b.z0 > 0.4 && !colliders.some((o) => o.x0 < b.x1 && o.x1 > b.x0 && o.z0 < b.z1 && o.z1 > b.z0); };
     const open0 = doorReach([]);
     // one car per bay of the porch (a porch 10 ft wide holds 1 car, 18 ft 2, 26 ft 3), else one across the lawn
     const bays = porch ? (porch.w >= 25.5 ? 3 : porch.w >= 17.5 ? 2 : 1) : 1;
@@ -1598,18 +1658,18 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       placed++;
     };
     if (roomInside && porch && bays > 1 && want > 1) {
-      const z = Math.max(hl+0.6, porch.z+porch.d-hl-0.65), n = Math.min(bays, want), slot = porch.w / bays;     // the car's tail stays inside the gate, its nose clear of the front wall
+      const z = linked?porch.z+porch.d/2:Math.max(hl+0.6, porch.z+porch.d-hl-0.65), n = Math.min(bays, want), slot = porch.w / bays;     // the car's tail stays inside the gate, its nose clear of the front wall
       for (let i = 0; i < bays && placed < n; i++) {
         const c = { x: porch.x + slot * (i + 0.5), z, along: true };
         if (fits(c) && (!open0 || doorReach([boxOf(c)]))) put(c);
       }
     }
-    while (placed < want) {                                         // the first car in the porch, if the porch's own bays did not place it
+    while (placed < (linked?Math.min(want,bays):want)) {             // the first car in the porch, if the porch's own bays did not place it
       const pick = cands.find((c) => fits(c) && (!open0 || doorReach([boxOf(c)])));
       if (!pick) break;
       put(pick);
     }
-    if (roomInside && placed < want) {
+    if (!linked && roomInside && placed < want) {
       const tryOrder = (perp) => {                                  // place greedily with this orientation; returns the picks and leaves the colliders as they were
         const list = lawnScan(perp), picks = [], pushed = [];
         while (placed + picks.length < want) {
