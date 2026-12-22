@@ -229,30 +229,13 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     items = await run({ n: 10 });
   }
   if (request.storeys===2 && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
-    if(!preferOutside && family==='any' && !request.floor) {
-      const court=familyCourt({plot,beds:request.beds,baths:request.baths,storeys:2});
-      if(court){
-        const text=serialize(court),checks=treeCheck(court,court.beds);
-        const item={plan:court,text,checks,score:score(checks),rects:treeRects(court),style:'compact',variant:'Central entrance · side stair · rear suites'};
-        if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(item)) items.push(item);
-      }
-    }
-    const plan=frontStairPlan({plot,sepStairs:preferOutside,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
-    if(plan && (request.beds===1 || request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
-      const text=serialize(plan), checks=treeCheck(plan,plan.beds);
-      const variant={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant:plan.beds===1?'Full-width lounge · rear kitchen · one attached bath':'Front stair · wide lounge · two attached baths'};
-      if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(variant)) items.push(variant);
-      if(preferOutside && plan.beds===2) {
-        // Keep the drawing room on the quiet corner and the stair beside the car porch.
-        const alt=structuredClone(plan);
-        const front=alt.tree.kids[1];
-        front.sizes.reverse();
-        [front.kids[0],front.kids[1]]=[front.kids[1],front.kids[0]];
-        const checks=treeCheck(alt,2), text=serialize(alt);
-        const other={...variant,plan:alt,text,checks,score:score(checks),rects:treeRects(alt),variant:'Porch-side stairs · corner drawing room · two attached baths'};
-        if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(other)) items.push(other);
-      }
-    }
+    const offer=(plan,variant)=>{
+      const text=serialize(plan),checks=treeCheck(plan,plan.beds);
+      const item={plan,text,checks,score:score(checks),rects:treeRects(plan),style:'compact',variant};
+      if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(item)) items.push(item);
+    };
+    offerGroundOptions(plot,request,preferOutside,family,omit,
+      items.some(it=>it.rects.filter(r=>r.t==='bath').length===2),offer);
   }
   // Check again after wall refinement. Compare the finished door graph before furnishing.
   for (const it of items) {
@@ -275,14 +258,17 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   }
   items.sort((a,b)=>b.score-a.score || b.fit-a.fit);
   // Keep distinct circulation schemes before minor dimensional variations.
+  items.sort((a,b)=>Number(!!b.variant)-Number(!!a.variant));
   const seen=new Set();
-  for(const it of items) {
-    const shape=it.rects.filter(r=>['lobby','stairs','kitchen','lounge','passage','drawing','dining'].includes(r.t))
-      .map(r=>r.t+Math.floor(3*(r.y+r.d/2)/plot.d)).sort().join('/');
-    it.repeat=seen.has(shape); seen.add(shape);
-  }
-  items.sort((a,b)=>Number(a.repeat)-Number(b.repeat) || Number(!!b.variant)-Number(!!a.variant));
-  items=items.slice(0,3);
+  items=items.filter(it=>{
+    const rooms=it.rects.filter(r=>!['bath','void','lawn','other'].includes(r.t));
+    const order=sign=>rooms.slice().sort((a,b)=>a.y-b.y || sign*(a.x-b.x))
+      .map(r=>r.t+Math.floor(3*(r.y+r.d/2)/plot.d)).join('/');
+    const key=[order(1),order(-1)].sort()[0];
+    if(seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0,3);
   const res = items.map((it, i) => Object.assign(planToLayout(it, i), it.style ? { tag: it.variant || FAMILY[it.style] || 'Naqsha model', family: it.style } : {}));
   if (sepNote) res.note = sepNote;
   return res;
@@ -418,7 +404,7 @@ export function stackedUpper(ground,variation=0) {
     if(rear.length!==2 || up.y!==0 || rear[0].y!==rear[1].y) return null;
     const r=t=>({k:'room',t});
     const flex=box.w-up.w;
-    const front=variation===1
+    let front=variation===1
       ? {k:'V',sizes:[9,flex-9],kids:[r('study'),r('terrace'),r('stairs')]}
       : variation===2
       ? {k:'V',sizes:[flex-13,8,5],kids:[r('terrace'),r('study'),r('store'),r('stairs')]}
@@ -426,7 +412,9 @@ export function stackedUpper(ground,variation=0) {
     if(up.x===0) {
       front.kids.reverse();
       front.sizes=[up.w,...front.sizes.slice(1).reverse()];
-    } else if(up.x+up.w!==box.w) return null;
+    } else if(up.x+up.w!==box.w) {
+      front={k:'V',sizes:[up.x,up.w],kids:[r('terrace'),r('stairs'),r('study')]};
+    }
     const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[front,r('lounge'),
       {k:'V',sizes:[rear[0].w],kids:rear.map(b=>({...r(b.t),bath:b.bath?.slice()}))}]};
     const plan={plot:ground.plot,floor:1,box,up,beds:2,baths:2,tree:wrap(ground.plot.w,ground.plot.d,box,local)};
@@ -438,7 +426,7 @@ export function stackedUpper(ground,variation=0) {
   const {box,up}=fb, {w,d}=ground.plot;
   const porch=ground.rects.find(r=>r.t==='porch');
   const three=ground.beds===1;
-  const rear=ground.rects.filter(r=>['bed','master'].includes(r.t) || (three && r.t==='kitchen')).sort((a,b)=>a.x-b.x);
+  const rear=ground.rects.filter(r=>['bed','master'].includes(r.t) && (!ground.plan.splitSuite || r.y>box.y+up.d) || (ground.plan.splitSuite && r.t==='drawing') || (three && r.t==='kitchen')).sort((a,b)=>a.x-b.x);
   if(rear.length!==2 || !porch || up.y!==0 || rear[0].y!==rear[1].y) return null;
   const reversed=porch.x===box.x;
   const stairX=reversed?box.w-up.x-up.w:up.x;
@@ -447,7 +435,7 @@ export function stackedUpper(ground,variation=0) {
   const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[
     {k:'V',sizes:[up.w,frontage-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
     {k:'room',t:'lounge'},
-    {k:'V',sizes:[rear[0].w],kids:rear.map(r=>({k:'room',t:r.t,bath:r.bath?.slice()}))}
+    {k:'V',sizes:[rear[0].w],kids:rear.map(r=>r.t==='drawing'?{k:'room',t:'bed',bath:[4,7,'L']}:{k:'room',t:r.t,bath:r.bath?.slice()})}
   ]};
   if(stairX>0) {
     local.kids[0].sizes=[stairX,up.w];
@@ -465,7 +453,7 @@ export function stackedUpper(ground,variation=0) {
   }
   const plan={plot:ground.plot,floor:1,frontLanding:!!ground.plan.sepStairs && !three,box,up,beds:three?3:2,baths:three?3:2,tree:wrap(w,d,box,local)};
   const checks=treeCheck(plan,plan.beds),rects=treeRects(plan);
-  if(checks.some(c=>c.level==='err'||(!three && c.level!=='ok')) || outlineGap(rects,ground.rects)>0 || (!three && stackShare(rects,ground.rects)<1)) return null;
+  if(checks.some(c=>c.level==='err'||(!three && c.level!=='ok')) || outlineGap(rects,ground.rects)>0 || (!three && stackShare(rects,ground.rects)<(ground.plan.splitSuite?0.5:1))) return null;
   return {plan,checks,rects,text:serialize(plan),score:score(checks)};
 }
 
@@ -628,4 +616,46 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
   else if (over && out.length) note = `${note} The first floor reaches forward over the car porch.`.trim();
   out.note = note;
   return out;
+}
+
+// Build the variants from independent trees so editing one cannot move its neighbours.
+export function offerGroundOptions(plot,request,preferOutside,family,omit,allowTwo,offer) {
+  const court=!preferOutside && family==='any' && !request.floor &&
+    familyCourt({plot,beds:request.beds,baths:request.baths,storeys:2});
+  if(court){
+    offer(court,'Central entrance · side stair · rear suites');
+    const guest=structuredClone(court);
+    const [front,mid]=guest.tree.kids[1].kids[1].kids;
+    [front.kids[0],mid.kids[0]]=[mid.kids[0],front.kids[0]];
+    offer(guest,'Garden kitchen · side drawing room');
+    const core=structuredClone(court);
+    const house=core.tree.kids[1].kids[1];
+    const [row,living]=house.kids;
+    const pantry=!omit.includes('store') && house.sizes[1]>=13;
+    if(pantry) living.kids[0]={k:'H',sizes:[house.sizes[1]-4],kids:[living.kids[0],{k:'room',t:'store'}]};
+    row.sizes[1]=7;
+    [row.kids[1],row.kids[2]]=[row.kids[2],row.kids[1]];
+    offer(core,pantry?'Central stairs · kitchen with pantry':'Central stairs · private entry hall');
+  }
+  const plan=frontStairPlan({plot,sepStairs:preferOutside,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
+  if(plan && (request.beds===1 || request.baths===2 || allowTwo)) {
+    offer(plan,plan.beds===1?'Full-width lounge · rear kitchen · one attached bath':'Front stair · wide lounge · two attached baths');
+    if(preferOutside && plan.beds===2) {
+      const street=structuredClone(plan);
+      const [,front,mid]=street.tree.kids;
+      street.tree.sizes=[5,12,plot.d-21-Math.floor(street.tree.sizes[3]),Math.floor(street.tree.sizes[3])];
+      if(street.tree.sizes[2]<12){street.tree.sizes[2]=12;street.tree.sizes[3]=plot.d-33;}
+      front.sizes=[6.5,5.5];
+      front.kids=[mid.kids[1],front.kids[0],front.kids[2]];
+      mid.sizes=[plot.w-9.5];
+      mid.kids[1]={k:'room',t:'drawing'};
+      offer(street,'Street kitchen · porch-side drawing room');
+      const split=structuredClone(plan);
+      split.splitSuite=true;
+      const [,entry,,rear]=split.tree.kids;
+      entry.sizes=[5.5,10];
+      [entry.kids[1],rear.kids[1]]=[rear.kids[1],entry.kids[1]];
+      offer(split,'Separate front suite · rear drawing room');
+    }
+  }
 }

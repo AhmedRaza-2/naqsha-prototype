@@ -10,7 +10,7 @@ import { readInspiration } from './inspire.js';
 import { LOOKS, LOOK_IDS, lookFor } from './interior.js';
 
 import { createMusic } from './music.js';
-import { oppositeDriveway, modelLayouts, upperLayouts, planToLayout, knowsStoreys, boxAndStairs, terraceArea, FAMILY } from './modelplans.js';
+import { modelLayouts, upperLayouts, planToLayout, knowsStoreys, boxAndStairs, terraceArea, FAMILY } from './modelplans.js';
 import { check, score, serialize } from './bands.js';
 import { check as treeCheck, serialize as treeSerialize } from './tree.js';
 import { mountEditor } from './editor.js';
@@ -710,11 +710,6 @@ async function generate(regen, btnId) {
       if (withPorches.length) layouts = withPorches;
     }
     // a two-storey house: a first floor is drafted over each ground floor now, so the options are whole houses, side by side
-    for(const source of layouts.slice()) {
-      if(layouts.length>=3) break;
-      const extra=oppositeDriveway(source,layouts.length);
-      if(extra && !S.seen.has(extra.text) && !layouts.some(l=>l.text===extra.text)) layouts.push(extra);
-    }
     if (layouts.length && S.prefs.storeys === 2) {
       const moved=Math.max(0,S.prefs.beds-layouts[0].beds);
       if(moved) {
@@ -827,7 +822,11 @@ mountFloorForm($('uformhost'), 'first');
 const upKeyOf = (L) => JSON.stringify(boxAndStairs(L.rects)) + (S.prefs && S.prefs.upOver ? 'over' : '');
 const terraceTag = (L) => { const t = terraceArea(L.rects); return t >= 40 ? `terrace ${fmtArea(t)}` : 'no terrace'; };
 /** The card of a ground-floor layout: with its first floor beside it once that is drafted. */
+$('compareFurniture').onchange=()=>{
+  S.layouts.forEach((L,i)=>{ $('layouts').children[i].innerHTML=layoutCard(L,i); });
+};
 function layoutCard(L, i) {
+  const furniture=$('compareFurniture').checked;
   const warn = L.checks.length - L.score;
   const combined = L.rooms.some(r => r.type === 'lounge') && !L.rooms.some(r => r.type === 'dining');
   const flowLabel = L.openLiving ? 'Open living and dining' : combined ? 'Combined lounge and dining area' : 'No wide shared living and dining wall';
@@ -837,17 +836,19 @@ function layoutCard(L, i) {
     const depth=(r.z+r.d/2-L.B.z)/L.B.d;
     return r.name+' '+(depth<0.35?'front':depth>0.65?'rear':'middle')+' '+(r.x+r.w/2<L.B.x+L.B.w/2?'left':'right');
   };
-  const flow = (L.openings.some(o=>o.room==='stairs' && o.kind==='door' && !o.to)?'<p>Independent stair entrance from outside</p>':'')+'<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
+  const lounge=L.rooms.find(r=>r.type==='lounge');
+  const metrics=lounge?'<p><strong>'+fmtArea(lounge.w*lounge.d)+'</strong> lounge · '+fmtArea(Math.max(...L.rooms.filter(r=>r.type==='bed').map(r=>r.w*r.d-(r.att?r.att.w*r.att.d:0)),0))+' largest bedroom excluding bath</p>':'';
+  const flow = metrics+(L.openings.some(o=>o.room==='stairs' && o.kind==='door' && !o.to)?'<p>Independent stair entrance from outside</p>':'')+'<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
     + (S.prefs.openLiving ? '<p class="fine">'+flowLabel+'</p>' : '')
     + (S.prefs.openKitchen ? '<p class="fine">'+(L.openKitchen?'Open kitchen':'Kitchen retained a door due to wall clearance')+'</p>':'');
   const U = S.prefs.storeys === 2 && L.uppers ? L.uppers[L.upPick ?? 0] : null;
-  if (!U) return `${planSVG(L)}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
+  if (!U) return `${planSVG(L,{furniture})}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
   const uw = U.checks.length - U.score;
   const gallery=applyExtra(L,U,S.prefs.extra);
   const openStair=hasOpenStair(L,U);
   const detail=S.prefs.extra==='atrium'?(gallery?'Double-height lounge · '+fmtArea(gallery.w*gallery.d)+' void in 3D':'No clear gallery space in this pair'):'';
 
-  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { openStair, maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { openStair, maxW: 350, maxH: 470, labels: true })}</figure></div>`
+  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { furniture, openStair, maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { furniture, openStair, maxW: 350, maxH: 470, labels: true })}</figure></div>`
     + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${detail}</p><p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
     + `<span class="badge ${warn || uw ? 'w' : ''}">${L.score}/${L.checks.length} and ${U.score}/${U.checks.length} checks passed</span>`;
 }
@@ -1001,21 +1002,8 @@ async function withUppers(layouts, btn) {
     }
     if (!r.layouts.length) continue;
     Object.assign(L, { uppers: r.layouts, upNote: r.note, upKey: upKeyOf(L), upTerrace: S.prefs.terrace });
-    L.upPick=0;
+    L.upPick=L.plan.familyCourt ? pairs.length % r.layouts.length : 0;
     pairs.push(L);
-  }
-  // If only a few ground plans fit, offer different upper-floor arrangements
-  // as complete pairs. Copies keep each editor's undo history independent.
-  for(let pick=1;pick<3 && pairs.length<3;pick++) {
-    for(const source of pairs.slice()) {
-      if(pairs.length>=3) break;
-      if(source.upPick || !source.uppers[pick]) continue;
-      const L=structuredClone(source);
-      const letter=String.fromCharCode(65+layouts.length+pairs.length);
-      L.id='M'+letter; L.label='Layout '+letter; L.upPick=pick;
-      L.tag='Alternate first floor · '+source.tag;
-      pairs.push(L);
-    }
   }
   return pairs;
 }

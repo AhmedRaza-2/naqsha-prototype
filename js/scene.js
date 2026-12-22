@@ -684,6 +684,29 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     for (const l of hl.values()) addLine('h', l);
     for (const l of vl.values()) addLine('v', l);
 
+    // Slim oak headwalls follow the actual bed, clear of doors and windows.
+    if(furniture) for(const f of L.furniture||[]) {
+      if(!/^bed(King|Queen|Single)$/.test(f.k)) continue;
+      const r=L.rooms.find(q=>q.id===f.room);
+      if(!r || r.type!=='bed') continue;
+      const h=!!f.fz, dir=h?f.fz:f.fx, mid=h?f.x:f.z;
+      const wall=h?r.z+(dir<0?r.d:0):r.x+(dir<0?r.w:0);
+      const gap=((h?f.z:f.x)-wall)*dir-f.d/2;
+      if(gap<0.18 || gap>0.65) continue;
+      const half=f.w/2+0.32;
+      if(OPS.some(p=>p.o===(h?'h':'v') && eq(p.c,wall) && Math.abs(mid-p.at)<half+p.w/2+0.25)) continue;
+      const panel=(l,u,y,top,depth,mat)=>{
+        const a=wall+dir*0.18,b=wall+dir*depth;
+        if(h) box(walls,l,u,y,top,Math.min(a,b),Math.max(a,b),mat,false);
+        else box(walls,Math.min(a,b),Math.max(a,b),y,top,l,u,mat,false);
+      };
+      panel(mid-half,mid+half,0.35,8.55,0.4,mDoor);
+      for(const side of [-1,1]) {
+        const x=mid+side*(half-0.19);
+        panel(x-0.03,x+0.03,0.4,8.55,0.425,champagne);
+      }
+      panel(mid-half,mid+half,8.55,8.61,0.43,stripLight);
+    }
     // ---------- floors ----------
     const floorMat = (kind) => texMat(kind, { roughness: kind.startsWith('marble') ? 0.2 : kind === 'tile' ? 0.3 : 0.5, envMapIntensity: kind.startsWith('marble') ? 1.1 : 0.55 }, kind === 'tile' ? 2.5 : 4);
     const fm = {};
@@ -700,11 +723,21 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         const canvas=document.createElement('canvas');
         canvas.width=canvas.height=128;
         const ctx=canvas.getContext('2d');
-        ctx.fillStyle='white'; ctx.fillRect(0,0,128,128);
+        const windows=OPS.filter(p=>p.kind==='window' && p.room===r.id);
+        ctx.fillStyle=windows.length?'#cacaca':'#eee'; ctx.fillRect(0,0,128,128);
         ctx.scale(128/panel.w,128/panel.d);
         ctx.translate(panel.w/2,panel.d/2);
         ctx.scale(1,-1);
         ctx.translate(-panel.x-panel.w/2,-panel.z-panel.d/2);
+        // Window reveals receive more ambient sky light than deep corners.
+        for(const win of windows) {
+          const x=win.o==='h'?win.at:win.c, z=win.o==='h'?win.c:win.at;
+          const sky=ctx.createRadialGradient(x,z,0,x,z,win.w+4);
+          sky.addColorStop(0,'white');
+          sky.addColorStop(0.38,'rgba(255,255,255,.85)');
+          sky.addColorStop(1,'rgba(255,255,255,0)');
+          ctx.fillStyle=sky; ctx.fillRect(panel.x,panel.z,panel.w,panel.d);
+        }
         ctx.shadowColor='rgba(0,0,0,0.55)';
         ctx.shadowBlur=8;
         ctx.strokeStyle='#777';

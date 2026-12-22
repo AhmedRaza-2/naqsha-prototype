@@ -221,3 +221,27 @@ test('fitted GLBs have internal geometry and bounded transfer size',()=>{
   }
   assert.ok(total<650000);
 });
+
+import {offerGroundOptions} from '../js/modelplans.js';
+test('three ground programmes have distinct room zones and accessible paired floors',()=>{
+  for(const plot of [{w:25,d:45},{w:35,d:65}]){
+    const compact=plot.w===25;
+    const zones=new Set();
+    offerGroundOptions(plot,{beds:2,baths:2,tidy:{entrance:true}},compact,'any',[],true,source=>{
+      const plan=proportionBaths(source);
+      const checks=treeCheck(plan,2);
+      assert.ok(checks.every(c=>c.level==='ok'));
+      const g=planToLayout({plan,checks},0);
+      const u=planToLayout(stackedUpper(g),0);
+      for(const floor of [g,u]){
+        assert.equal(floor.beds,2);
+        assert.deepEqual(floor.review.missed,[]);
+        assert.deepEqual(floor.review.through,[]);
+        assert.ok(!floor.review.invalidBath && !floor.review.cramped);
+      }
+      if(compact) assert.ok(hasOpenStair(g,u));
+      zones.add(g.rooms.map(r=>r.type+':'+r.z).sort().join('/'));
+    });
+    assert.equal(zones.size,3);
+  }
+});

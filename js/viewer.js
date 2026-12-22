@@ -587,12 +587,13 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     hooks.onTour?.(false, true);
   }
 
+  let motionScale=1, stillAt=0, movingFrames=0;
   function resize() {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
     dirty = true;
     const budget = lightweight ? 850000 : 2100000;
-    const ratio = Math.min(pxRatio, Math.sqrt(budget / (w * h)));
+    const ratio = Math.min(pxRatio, Math.sqrt(budget / (w * h))) * motionScale;
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     camera.aspect = w / h;
@@ -708,6 +709,16 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     // shadows: redrawn while a door is moving, while the visitor is shown walking, or after the sun, a look or the roof changed
     camera.updateMatrix();
     const moving = !previous.equals(camera.matrix) || !projection.equals(camera.projectionMatrix);
+    // Lower fill cost during sustained gestures. Restore detail once per pause.
+    if(lightweight) {
+      if(moving) {
+        stillAt=performance.now()+320;
+        if(++movingFrames===4 && pxRatio>0.9) { motionScale=0.8; resize(); }
+      } else if(performance.now()>stillAt) {
+        movingFrames=0;
+        if(motionScale!==1) { motionScale=1; resize(); }
+      }
+    }
     if (!dirty && !moving && !shadowDirty && state.mode !== 'tour' && !(state.mode === 'follow' && state.speed)) return;
     previous.copy(camera.matrix);
     projection.copy(camera.projectionMatrix);
@@ -717,7 +728,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     fps += (Math.min(90,1 / Math.max(dt, 0.001)) - fps) * 0.08;
     if ((slowT = fps < 32 ? slowT + dt : 0) > 1.2) {
       slowT = 0;
-      if (pxRatio > 0.75) { pxRatio = Math.max(0.75, Math.min(renderer.getPixelRatio(), pxRatio) - 0.25); resize(); }
+      if (pxRatio > 0.75) { pxRatio = Math.max(0.75, Math.min(renderer.getPixelRatio()/motionScale, pxRatio) - 0.25); resize(); }
       else if (S.sun.shadow.mapSize.x > 1024) { S.sun.shadow.mapSize.set(1024, 1024); S.sun.shadow.map?.dispose(); S.sun.shadow.map = null; shadowDirty = true; }
     }
     // In closed rooms the slab occludes furniture on the other storey.

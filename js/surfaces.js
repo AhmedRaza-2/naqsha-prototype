@@ -3,12 +3,12 @@ import * as THREE from 'three';
 // Fetch once during drafting. Failed maps fall back to the built-in finishes.
 const textures = new Map();
 export const daylight = () => textures.get('sky');
-const maps = ['sky','oak-diff','wood-diff','marble-diff','marble-rough','stone-diff','brick-diff','paving-diff'];
+const maps = ['sky','oak-diff','wood-diff','marble-diff','marble-rough','stone-diff','brick-diff','paving-diff','linen-diff'];
 const relief = ['plaster-nor_gl','fabric-nor_gl','oak-nor_gl','brick-nor_gl','stone-nor_gl'];
 export const lightweight = matchMedia('(pointer: coarse)').matches || navigator.deviceMemory <= 4;
 let loading;
 export function prepareSurfaces() {
-  const files = navigator.connection?.saveData ? maps.slice(0, 3) : [...maps, ...relief];
+  const files = navigator.connection?.saveData ? maps.slice(0, 3) : [...maps, ...relief.filter(k=>!lightweight || /stone|brick/.test(k))];
   const loader = new THREE.TextureLoader();
   return loading ??= Promise.allSettled(files.map(async name => {
     const t = await loader.loadAsync(new URL('../assets/surfaces/' + name + '.webp', import.meta.url).href);
@@ -54,8 +54,17 @@ export function dressMaterial(m, role) {
           'vec3 woodGrain=texture2D(map,vMapUv).rgb; diffuseColor.rgb*=mix(vec3(1.),clamp(woodGrain*vec3(3.8,5.0,6.0),0.22,1.7),0.65);');
       };
     }
-  } else if (!lightweight && textures.has('fabric-nor_gl')) {
-    m.normalMap = textures.get('fabric-nor_gl');
-    m.normalScale.set(0.32, 0.32);
+  } else {
+    if(!m.map && textures.has('linen-diff')) {
+      m.map=textures.get('linen-diff');
+      m.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+          'float weave=texture2D(map,vMapUv*2.0).r; diffuseColor.rgb*=clamp(0.36+2.25*weave,0.5,1.45);');
+      };
+    }
+    if(!lightweight && textures.has('fabric-nor_gl')) {
+      m.normalMap=textures.get('fabric-nor_gl');
+      m.normalScale.set(0.38,0.38);
+    }
   }
 }
