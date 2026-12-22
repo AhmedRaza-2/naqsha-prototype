@@ -26,7 +26,7 @@ test('open living joins a shared wall while keeping the normal doorway option', 
 });
 
 test('regional prompts select a matching facade and interior', () => {
-  for (const [text, id, look] of [['DHA Islamabad', 'dha', 'indus'], ['Bahria house', 'bahria', 'atelier'], ['modern Pakistani', 'lahore', 'indus'], ['Arab villa', 'gulf', 'majlis'], ['European house', 'paris', 'atelier']]) {
+  for (const [text, id, look] of [['Timber Court', 'timber', 'indus'], ['Garden Villa', 'garden', 'atelier'], ['modern Pakistani', 'lahore', 'indus'], ['Arab villa', 'gulf', 'majlis'], ['European house', 'paris', 'atelier']]) {
     const request = parseRequest(text + ' with open plan living and open kitchen');
     assert.equal(request.style, id);
     assert.equal(request.openLiving, true);
@@ -177,4 +177,47 @@ test('interior GLBs are self-contained with a compact transfer size',()=>{
     }
   }
   assert.ok(bytes<2300000);
+});
+
+import {familyCourt} from '../js/plantweak.js';
+import {oppositeDriveway} from '../js/modelplans.js';
+test('opposite driveway and central entrance align stairs, bathrooms and both floors',()=>{
+  for(const [factory,plot,baths] of [[frontStairPlan,{w:25,d:45},2],[familyCourt,{w:35,d:65},3]]) {
+    const plan=proportionBaths(factory({plot,beds:2,baths,storeys:2,sepStairs:plot.w===25}));
+    const ground=planToLayout({plan,checks:treeCheck(plan,2)},0);
+    const other=oppositeDriveway(ground,1);
+    assert.ok(other);
+    assert.notEqual(ground.rooms.find(r=>r.type==='stairs').x,other.rooms.find(r=>r.type==='stairs').x);
+    for(const g of [ground,other]) {
+      if(plot.w===35) {
+        const options=[0,1,2].map(v=>stackedUpper(g,v));
+        assert.equal(new Set(options.map(o=>o.text)).size,3);
+        for(const candidate of options) {
+          const review=planToLayout(candidate,0,true).review;
+          assert.deepEqual([...review.missed,...review.through],[]);
+        }
+      }
+      const upper=planToLayout(stackedUpper(g),0);
+      assert.equal(outlineGap(upper.rects,g.rects),0);
+      assert.equal(stackShare(upper.rects,g.rects),1);
+      for(const L of [g,upper]) {
+        assert.deepEqual([...L.review.missed,...L.review.through],[]);
+        assert.equal(L.review.invalidBath,false);
+      }
+      if(plot.w===25)assert.ok(hasOpenStair(g,upper));
+    }
+  }
+});
+test('fitted GLBs have internal geometry and bounded transfer size',()=>{
+  let total=0;
+  for(const key of ['single','double','night','wardrobe','wall','counter','stove','sink','mirror','vanity','wc','shower']){
+    const data=readFileSync(new URL('../assets/furniture/studio-'+key+'.glb',import.meta.url));
+    const gltf=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)));
+    assert.equal(data.readUInt32LE(8),data.length);
+    assert.equal(gltf.buffers[0].uri,undefined);
+    assert.ok(gltf.meshes.length>=2 && gltf.meshes.length<=6);
+    assert.ok(gltf.materials.every(m=>m.pbrMetallicRoughness));
+    total+=data.length;
+  }
+  assert.ok(total<650000);
 });

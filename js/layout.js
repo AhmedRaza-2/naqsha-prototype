@@ -32,7 +32,7 @@ export const PRESETS = [
   { label: '1 Kanal', w: 50, d: 90 },
 ];
 
-// Indicative setbacks only. Verify against CDA/LDA/RDA/DHA before building.
+// Indicative setbacks only. Verify against CDA/LDA/RDA before building.
 export function ruleFor(w, d) {
   const marla = (w * d) / MARLA;
   if (marla <= 6) return { front: 5, rear: 4, side: 0, cover: 75, label: 'up to 6 marla' };   // the car porch beside the drawing room is the rest of the front open space

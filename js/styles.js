@@ -8,8 +8,8 @@ export const STYLES = {
     wall: '#f1f0ec', interior: '#f8f7f3', trim: '#2e3338', accent: '#a8744c', roof: '#d4d4d2', tile: '#5d646c',
     glass: '#8ec0dc', frame: '#22262a', floorLiving: 'marble', floorBed: 'wood', deco: 'wood', pillar: 'box',
   },
-  dha: {
-    id: 'dha', family: 'modern', name: 'DHA Islamabad', look: 'indus', screen: 'fins', gateFinish: 'timber',
+  timber: {
+    id: 'timber', family: 'modern', name: 'Timber Court', look: 'indus', screen: 'fins', gateFinish: 'timber',
     blurb: 'Deep offset canopies, walnut soffits and a charcoal frame over pale stone.',
     wall: '#e7dfd0', interior: '#faf5eb', trim: '#343b3d', accent: '#895839', roof: '#d4cbbc', tile: '#615c57',
     glass: '#8caeb8', frame: '#20282e', floorLiving: 'marble', floorBed: 'oak', deco: 'wood', pillar: 'box',
@@ -20,8 +20,8 @@ export const STYLES = {
     wall:'#e7e0d3', interior:'#fff9ef',trim:'#343332',accent:'#a27547',roof:'#c5bfb5',tile:'#554737',
     glass:'#99b4bc',frame:'#26292b',floorLiving:'marble-warm',floorBed:'oak',deco:'wood',pillar:'box',
   },
-  bahria: {
-    id: 'bahria', family: 'classic', name: 'Bahria Villa', look: 'atelier', screen: 'rail', gateFinish: 'iron',
+  garden: {
+    id: 'garden', family: 'classic', name: 'Garden Villa', look: 'atelier', screen: 'rail', gateFinish: 'iron',
     blurb: 'Twin gables, carved ivory cornices, iron rails and an arched veranda.',
     wall: '#d8c6ad', interior: '#fff8ec', trim: '#fff5e6', accent: '#987346', roof: '#bdac94', tile: '#695b50',
     glass: '#a6b9ba', frame: '#393128', floorLiving: 'marble-warm', floorBed: 'wood-dark', deco: 'cornice', pillar: 'column',

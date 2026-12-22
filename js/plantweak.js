@@ -755,3 +755,19 @@ export function frontStairPlan(plan) {
     room('void')
   ]}};
 }
+export function familyCourt(plan) {
+  const {w,d}=plan.plot;
+  if(plan.beds!==2 || w<34 || w>38 || d<60 || d>69) return null;
+  const r=(t,bath)=>({k:'room',t,...(bath?{bath}:{})});
+  const v=(sizes,...kids)=>({k:'V',sizes,kids});
+  const inner=w-6, sleeping=Math.min(17,Math.floor((d-28)*0.43*2)/2);
+  const centre=d-17.5-5-13.5-sleeping;
+  const house={k:'H',sizes:[13.5,centre],kids:[
+    v([inner-13,6],r('drawing',plan.baths>2?[4,6,'L']:null),r('lobby'),r('stairs')),
+    v([10.5],r('kitchen'),r('lounge')),
+    v([inner/2],r('master',[5,8,'L']),r('bed',[5,8,'R']))
+  ]};
+  return {...plan,familyCourt:true,tree:{k:'H',sizes:[17.5,d-22.5],kids:[
+    v([w-13],r('lawn'),r('porch')),v([3,inner],r('void'),house,r('void')),r('void')
+  ]}};
+}

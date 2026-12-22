@@ -31,7 +31,7 @@
   <main>
     <section id="s1" class="step">
       <h1>Plan your home</h1>
-      <p class="lead">Choose a plot, adjust the rooms and compare up to three layouts. You can change the design later.</p>
+      <p class="lead">Enter your plot and rooms once. Compare complete plans, choose a front and walk through your home.</p>
       <div class="s1grid">
         <div class="s1main">
           <details class="card block quick" id="blk-describe">
@@ -105,21 +105,22 @@
               <div class="splitOptions"><button class="btn sm" type="button" data-down="1">1 down · 3 up</button><button class="btn sm" type="button" data-down="2">2 down · 2 up</button><button class="btn sm" type="button" data-down="3">3 down · 1 up</button></div>
               <p class="fine" id="splitNote">One downstairs leaves more room for living. Upstairs space depends on the stair position.</p>
             </div>
-            <div id="ffhost"></div>
+            <div class="briefFloor"><h4>Ground floor</h4><div id="ffhost"></div></div>
+            <div class="briefFloor" id="upperBrief" hidden><h4>First floor</h4><div id="firstHost"></div></div>
             <label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></label>
             <div class="advice" id="advice" aria-live="polite"></div>
           </div>
 
-          <div class="card block">
-            <h3><span class="n">3</span>House style <span class="opt-tag">Optional</span></h3>
+          <details class="card block quick">
+            <summary>Style and room priorities <span>Optional</span></summary>
             <label class="field">Layout priority<select id="priority"><option value="balanced">Balanced family home</option><option value="privacy">Guests separate from family</option><option value="hosting">Short kitchen-to-table route</option></select></label>
             <label class="field">Start with a look<select id="startStyle"><option value="">Compare all designs</option></select></label>
             <div class="stylePicks">
-              <button type="button" data-concept="dha"><span>DHA Islamabad</span></button>
-              <button type="button" data-concept="bahria"><span>Bahria Villa</span></button>
+              <button type="button" data-concept="timber"><span>Timber Court</span></button>
+              <button type="button" data-concept="garden"><span>Garden Villa</span></button>
             </div>
             <p class="fine" id="styleHint">Your choice sets the front and interior. Room sizes follow your plot.</p>
-          </div>
+          </details>
           <details class="prefs" id="prefs">
             <summary>More choices <span class="fine">open space, layout type, stairs, lawn</span></summary>
             <h4 class="pgroup">Layout</h4>
@@ -211,6 +212,11 @@
       </details>
       <div class="planKey"><span>Living</span><span>Bedroom</span><span>Kitchen</span><span>Bath</span></div>
       <div class="grid3" id="layouts"></div>
+      <div id="pairActions" hidden>
+        <button class="btn" id="editGround">Edit ground floor</button>
+        <button class="btn" id="editFirst">First floor options</button>
+        <button class="btn primary" id="usePair">Choose elevation →</button>
+      </div>
       <div class="work">
       <section class="card editor" id="editor" hidden>
         <div class="editor-head">
@@ -281,8 +287,10 @@
             <label class="mini">Interior<select id="flook"><option value="">Match the exterior</option></select></label>
             <label class="mini">Window detail<select id="fscreen"><option value="auto">Match the exterior</option><option value="none">Clear</option><option value="lattice">Privacy lattice</option><option value="fins">Shade fins</option><option value="rail">Juliet rails</option></select></label>
           </div>
-          <div class="conceptLinks"><span>Style references</span><button class="btn sm" type="button" data-concept="dha">DHA</button><button class="btn sm" type="button" data-concept="bahria">Bahria</button></div>
-          <div class="grid3" id="styles"></div>
+          <div class="conceptLinks"><span>Style references</span><button class="btn sm" type="button" data-concept="timber">Timber Court</button><button class="btn sm" type="button" data-concept="garden">Garden Villa</button></div>
+          <div class="galleryNav"><button class="btn sm" id="prevFront" aria-label="Previous elevations">←</button><span>Swipe to compare</span><button class="btn sm" id="nextFront" aria-label="Next elevations">→</button><button id="allFronts" aria-pressed="false" class="btn sm">View all</button></div>
+          <div class="grid3" id="styles" aria-label="Elevation gallery"></div>
+          <figure id="frontFocus" hidden><canvas id="frontLarge" role="img"></canvas><figcaption id="frontName"></figcaption></figure>
           <div class="card pair" id="pair3" hidden></div>
         </div>
         <aside class="dside" aria-label="Colours and details">
@@ -367,7 +375,9 @@
       <button class="btn sm" id="vroof">Hide roof</button>
       <button class="btn sm" id="vreset">Reset</button>
       <button class="btn sm" id="hideTools">Hide controls</button>
-      <button class="btn sm" id="vback">Exit</button>
+      <button class="btn sm" id="vplans">Edit plan</button>
+      <button class="btn sm" id="vfirst">Edit upstairs</button>
+      <button class="btn sm" id="vback">Elevations</button>
     </div>
     <div class="tourcard" id="tourcard" hidden aria-live="polite">
       <div class="tc-step" id="tcstep"></div>

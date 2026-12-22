@@ -6,7 +6,7 @@ import { wrap, serialize, toRects as treeRects, check as treeCheck } from './tre
 import { finalize, ruleFor, turningStair } from './layout.js';
 import { furnish, applyOverrides } from './furniture.js';
 import { tidyRects } from './tidy.js';
-import { frontStairPlan, proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
+import { familyCourt, frontStairPlan, proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
 import { draftPlans, sampleDrafts, knowsStyles, knowsStoreys } from './model.js';
 
 const KNOWN = new Set(['drawing', 'lobby', 'lounge', 'dining', 'kitchen', 'bed', 'master', 'stairs', 'passage', 'store', 'dress', 'servant', 'study', 'prayer', 'other']);
@@ -229,6 +229,14 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
     items = await run({ n: 10 });
   }
   if (request.storeys===2 && !own && cars<=1 && lawn==='yes' && porch!=='no' && !omit.includes('drawing') && !omit.includes('lounge')) {
+    if(!preferOutside && family==='any' && !request.floor) {
+      const court=familyCourt({plot,beds:request.beds,baths:request.baths,storeys:2});
+      if(court){
+        const text=serialize(court),checks=treeCheck(court,court.beds);
+        const item={plan:court,text,checks,score:score(checks),rects:treeRects(court),style:'compact',variant:'Central entrance · side stair · rear suites'};
+        if(!opts.exclude?.has(text) && checks.every(c=>c.level==='ok') && keep(item)) items.push(item);
+      }
+    }
     const plan=frontStairPlan({plot,sepStairs:preferOutside,beds:request.beds,baths:request.beds,storeys:2,focus:request.focus,tidy:request.tidy});
     if(plan && (request.beds===1 || request.baths===2 || items.some(it=>it.rects.filter(r=>r.t==='bath').length===2))) {
       const text=serialize(plan), checks=treeCheck(plan,plan.beds);
@@ -376,26 +384,84 @@ export function overPorch(rects) {
   return { fb: { box, up: { ...fb0.up, y: Math.round((fb0.up.y + grow) * 100) / 100 } }, rects: asBuilt };
 }
 
-export function stackedUpper(ground) {
+// Reflect every partition and attached bath, then regenerate doors, windows
+// and furniture. This gives an opposite driveway when choices are scarce.
+export function oppositeDriveway(source,index) {
+  if(!source.plan.tree || source.upper || source.plan.furnPos || source.plan.balcony) return null;
+  const plan=structuredClone(source.plan);
+  function reflect(node,width) {
+    if(node.k==='room') {
+      if(node.bath) node.bath[2]=node.bath[2]==='L'?'R':'L';
+      return;
+    }
+    if(node.k==='H') return node.kids.forEach(child=>reflect(child,width));
+    const widths=[...node.sizes,Number((width-node.sizes.reduce((a,b)=>a+b,0)).toFixed(2))];
+    node.kids.forEach((child,i)=>reflect(child,widths[i]));
+    node.kids.reverse();
+    node.sizes=widths.reverse().slice(0,-1);
+  }
+  reflect(plan.tree,plan.plot.w);
+  const checks=treeCheck(plan,plan.beds);
+  if(checks.some(c=>c.level==='err')) return null;
+  const L=planToLayout({plan,checks,text:serialize(plan)},index);
+  if(L.review.missed.length || L.review.through.length || L.review.invalidBath || L.review.cramped) return null;
+  L.tag='Reversed frontage · '+source.tag;
+  L.family=source.family;
+  return L;
+}
+
+export function stackedUpper(ground,variation=0) {
   const fb=boxAndStairs(ground.rects);
+  if(fb && ground.plan.familyCourt) {
+    const {box,up}=fb;
+    const rear=ground.rects.filter(r=>['master','bed'].includes(r.t)).sort((a,b)=>a.x-b.x);
+    if(rear.length!==2 || up.y!==0 || rear[0].y!==rear[1].y) return null;
+    const r=t=>({k:'room',t});
+    const flex=box.w-up.w;
+    const front=variation===1
+      ? {k:'V',sizes:[9,flex-9],kids:[r('study'),r('terrace'),r('stairs')]}
+      : variation===2
+      ? {k:'V',sizes:[flex-13,8,5],kids:[r('terrace'),r('study'),r('store'),r('stairs')]}
+      : {k:'V',sizes:[flex-7,7],kids:[r('terrace'),r('study'),r('stairs')]};
+    if(up.x===0) {
+      front.kids.reverse();
+      front.sizes=[up.w,...front.sizes.slice(1).reverse()];
+    } else if(up.x+up.w!==box.w) return null;
+    const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[front,r('lounge'),
+      {k:'V',sizes:[rear[0].w],kids:rear.map(b=>({...r(b.t),bath:b.bath?.slice()}))}]};
+    const plan={plot:ground.plot,floor:1,box,up,beds:2,baths:2,tree:wrap(ground.plot.w,ground.plot.d,box,local)};
+    const checks=treeCheck(plan,2),rects=treeRects(plan);
+    if(checks.some(c=>c.level==='err') || outlineGap(rects,ground.rects)>0 || stackShare(rects,ground.rects)<1) return null;
+    return {plan,checks,rects,text:serialize(plan),score:score(checks)};
+  }
   if(!fb || !ground.plan.frontStair) return null;
   const {box,up}=fb, {w,d}=ground.plot;
   const porch=ground.rects.find(r=>r.t==='porch');
   const three=ground.beds===1;
   const rear=ground.rects.filter(r=>['bed','master'].includes(r.t) || (three && r.t==='kitchen')).sort((a,b)=>a.x-b.x);
-  if(rear.length!==2 || !porch || (up.x!==0 && (three || up.x+up.w!==porch.x-box.x)) || up.y!==0 || rear[0].y!==rear[1].y) return null;
+  if(rear.length!==2 || !porch || up.y!==0 || rear[0].y!==rear[1].y) return null;
+  const reversed=porch.x===box.x;
+  const stairX=reversed?box.w-up.x-up.w:up.x;
+  const frontage=box.w-porch.w;
+  if(stairX!==0 && (three || stairX+up.w!==frontage)) return null;
   const local={k:'H',sizes:[up.d,rear[0].y-box.y-up.d],kids:[
-    {k:'V',sizes:[up.w,porch.x-box.x-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
+    {k:'V',sizes:[up.w,frontage-up.w],kids:['stairs','terrace','void'].map(t=>({k:'room',t}))},
     {k:'room',t:'lounge'},
     {k:'V',sizes:[rear[0].w],kids:rear.map(r=>({k:'room',t:r.t,bath:r.bath?.slice()}))}
   ]};
-  if(up.x>0) {
-    local.kids[0].sizes=[up.x,up.w];
+  if(stairX>0) {
+    local.kids[0].sizes=[stairX,up.w];
     local.kids[0].kids=['terrace','stairs','void'].map(t=>({k:'room',t}));
   }
   if(three) {
     local.kids[0].kids[1]={k:'room',t:'bed',bath:[3.5,5,'L']};
     local.kids[2]={k:'V',sizes:[w/2],kids:[{k:'room',t:'master',bath:[4,7,'R']},{k:'room',t:'bed',bath:[4,7,'L']}]};
+  }
+  if(reversed) {
+    const front=local.kids[0];
+    front.kids.reverse();
+    front.sizes=[porch.w,front.sizes[1]];
+    if(three) front.kids[1].bath[2]='R';
   }
   const plan={plot:ground.plot,floor:1,frontLanding:!!ground.plan.sepStairs && !three,box,up,beds:three?3:2,baths:three?3:2,tree:wrap(w,d,box,local)};
   const checks=treeCheck(plan,plan.beds),rects=treeRects(plan);
@@ -488,9 +554,13 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
     needLounge = false;
     return items;
   };
-  await draw(opts.quick ? 9 : Math.max(opts.n ?? 12, mode === 'both' ? 16 : 0));
+  const ready=opts.quick && ground.plan.familyCourt && prefs.beds===2 && prefs.baths===2 &&
+    !prefs.upDrawing && !prefs.upOver && mode!=='without' && !prefs.upOmit?.length &&
+    [0,1,2].every(v=>stackedUpper(ground,v));
+  if(!ready) await draw(opts.quick ? 9 : Math.max(opts.n ?? 12, mode === 'both' ? 16 : 0));
   let items, note = '';
-  if (mode === 'both') {
+  if(ready) items=[];
+  else if (mode === 'both') {
     const b = await ladder('without', 2);
     const a = await ladder('with', b.length ? 2 : 3);
     const gap = (x) => Math.min(8, Math.floor(outlineGap(x.rects, groundRects) / 4));
@@ -527,8 +597,12 @@ export async function upperLayouts(ground, prefs, onStatus, opts = {}) {
     return cur;
   });
   if(!prefs.upDrawing && !prefs.upOver && (ground.beds===1?mode!=='with':mode!=='without')) {
-    const aligned=stackedUpper(ground);
-    if(aligned && aligned.plan.beds===prefs.beds && !opts.exclude?.has(aligned.text)) items.unshift(aligned);
+    const variants=ground.plan.familyCourt ? (prefs.upOmit?.includes('study')?[]:prefs.upOmit?.includes('store')?[1,0]:[2,1,0]) : [0];
+    for(const variant of variants){
+      const aligned=stackedUpper(ground,variant);
+      if(aligned && aligned.plan.beds===prefs.beds && !opts.exclude?.has(aligned.text) &&
+         !items.some(i=>i.text===aligned.text)) items.unshift(aligned);
+    }
   }
   for (const it of items) it.review=planToLayout(it,0,true).review;
   items=items.filter(it=>!it.review.missed.length && !it.review.invalidBath && !it.review.cramped && !it.review.through.length);

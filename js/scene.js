@@ -218,7 +218,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mRoofTile = texMat('roofTile', { roughness: 0.75 }, 3);
   const mConcrete = texMat('concrete', { roughness: 0.95 }, 10);
   const mBrick = texMat('brick', { roughness: 0.9 }, 4);
-  const premium=['dha','bahria','courtyard'].includes(styleId);
+  const premium=['timber','garden','courtyard'].includes(styleId);
   const champagne=mat('#c79d61',{metalness:0.72,roughness:0.29});
   const stripLight=new THREE.MeshBasicMaterial({color:'#ffda98'});
   // Soft contact shading and warm reflected cove light in storey coordinates.
@@ -549,7 +549,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
           if (o === 'h' && outSide < 0 && !p.bath) {
             if (premium) {
               const face=-(t/2+0.34);
-              const classic=styleId==='bahria';
+              const classic=styleId==='garden';
               for(const x of [o0-0.65,o1+0.65]) {
                 along(x-0.18,x+0.18,p.sill-0.3,p.top+0.35,0.19,classic?mTrim:mFrame,face);
                 along(x-0.035,x+0.035,p.sill,p.top,0.04,champagne,face-0.2);
@@ -648,7 +648,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         knob(1); knob(-1);
         if(premium && !p.room?.startsWith('bath')) {
           // Inlaid metal detailing follows the moving leaf.
-          const classic=styleId==='bahria';
+          const classic=styleId==='garden';
           const bars=classic?[[0,-1.28,leafLen-0.68,0.045],[0,1.98,leafLen-0.68,0.045],
             [0,0.35,0.04,3.26]]:[[0,0,leafLen-0.1,0.036],[0,0.18,leafLen-0.1,0.036]];
           if(classic) {
@@ -749,10 +749,19 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         }
       }
       if (r.type !== 'stairs' && r.w > 5 && r.d > 5) {                           // recessed downlights: one in a small room, two in a long one
-        const spots = r.w>=9 && r.d>=9 ? [[0.23,0.22],[0.77,0.22],[0.23,0.78],[0.77,0.78]] : r.w > 15 || r.d > 15 ? (r.w >= r.d ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.3], [0.5, 0.7]]) : [[0.5, 0.5]];
+        const spots = r.type==='kitchen'?[[0.26,0.25],[0.74,0.25],[0.26,0.75],[0.74,0.75]]:r.w>=9 && r.d>=9 ? [[0.23,0.22],[0.77,0.22],[0.23,0.78],[0.77,0.78]] : r.w > 15 || r.d > 15 ? (r.w >= r.d ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.3], [0.5, 0.7]]) : [[0.5, 0.5]];
         for (const [fx, fz] of spots) { const dl = new THREE.Mesh(new THREE.CircleGeometry(0.23, 16), mDownlight); dl.rotation.x = Math.PI / 2; dl.position.set(r.x + r.w * fx, H - 0.21, r.z + r.d * fz); walls.add(dl); }
       } }
 
+    // Attached bathrooms already share the bedroom slab.
+    if(furniture) for(const r of L.rooms.filter(r=>r.type.endsWith('bath') && (r.parent || r.w<=5 || r.d<=5))) {
+      for(const frac of [0.3,0.7]){
+        const dl=new THREE.Mesh(new THREE.CircleGeometry(0.21,12),mDownlight);
+        dl.rotation.x=Math.PI/2;
+        dl.position.set(r.x+r.w/2,H-0.25,r.z+r.d*frac);
+        walls.add(dl);
+      }
+    }
     let pieces = L.furniture || furnish(L);
     if(atrium) {
       const {x,z,w,d}=atrium;
@@ -866,7 +875,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     const capM = st.family === 'spanish' ? mRoofTile : mTrim;                                       // coping on the parapet
     const y0 = y + SLAB, y1 = y + SLAB + ph, c1 = y1 + 0.22;
     for (const [a, b] of freeSpans('h', B.z, x0, x1)) {
-      if(!top && styleId==='dha') {
+      if(!top && styleId==='timber') {
         box(parent,a,b,y0,y0+0.4,z0,z0+pt,mTrim,false);
         box(parent,a,b,y0+0.4,y1,z0+0.23,z0+0.31,mGlass,false);
         for(let x=a;x<b;x+=4) box(parent,x,x+0.09,y0,y1,z0+0.1,z0+0.36,mFrame,false);

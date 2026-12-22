@@ -429,6 +429,18 @@ function furnishRoom(room, L, ops) {
           if (kind !== 'counter') break;                                          // an essential unit goes on the next wall
           wdt = run.b - pos; if (wdt < 0.9) break;
         }
+        // Absorb short end gaps into the last base cabinet instead of
+        // leaving a narrow void between two worktop sections.
+        if(kind==='counter' && run.b>pos+wdt && run.b-pos-wdt<0.91) wdt=run.b-pos;
+        if(kind==='counter'){
+          const edge=horiz?(run.wall==='S'?inner.z0:inner.z1-U):(run.wall==='W'?inner.x0:inner.x1-U);
+          for(const other of items){
+            if(other.soft || other.y>0 || !other.fp) continue;
+            const b=other.fp, at=horiz?b.x0:b.z0;
+            if((horiz?b.z1:b.x1)<=edge || (horiz?b.z0:b.x0)>=edge+U) continue;
+            if(at-pos>=0.65 && at<pos+wdt) wdt=at-pos;
+          }
+        }
         const cx = horiz ? pos + wdt / 2 : (run.wall === 'W' ? inner.x0 + U / 2 : inner.x1 - U / 2);
         const cz = horiz ? (run.wall === 'S' ? inner.z0 + U / 2 : inner.z1 - U / 2) : pos + wdt / 2;
         const catk = kind === 'fridge' ? 'fridge' : kind === 'sink' ? 'sink' : kind === 'stove' ? 'stove' : 'counter';
@@ -485,7 +497,13 @@ function furnishRoom(room, L, ops) {
         const sc = far(cx, cz) - (windows.some((wn) => overlap(fp, wn)) ? 4 : 0);        // a corner without a window if there is one
         if (sc > bsc) { bsc = sc; best = [cx, cz]; }
       }
-      if (best) { sh = commit('shower', best[0], best[1], 0, 1, { cat: 'shower', w: s, d: s, soft: true }); break; }
+      if(best) {
+        // Plumbing stays on the rear wall of the selected corner.
+        const fz=best[1]>centre.z?-1:1;
+        sh=commit('shower',best[0],best[1],0,fz,{cat:'shower',w:s,d:s,soft:true});
+        sh.flipScreen=(best[0]<centre.x)===(fz>0);
+        break;
+      }
     }
     if (room.w * room.d >= 70 && !sh) onWall('bathtub');
     void tl;

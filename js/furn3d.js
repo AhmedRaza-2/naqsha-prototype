@@ -3,10 +3,15 @@
 // and turned to face the way the plan says. Every piece is repainted in the colours of the interior look (interior.js),
 // beds and sofas are dressed (a throw, cushions), and rugs are woven from a drawn pattern.
 import * as THREE from 'three';
-import { dressMaterial } from './surfaces.js';
+import { finish, dressMaterial } from './surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LOOKS, rugCanvas } from './interior.js';
 
+const studio={
+  bedKing:'double',bedQueen:'double',bedSingle:'single',bedside:'night',wardrobe:'wardrobe',
+  wardrobeSmall:'wardrobe',kcounter:'counter',kupper:'wall',sink:'sink',stove:'stove',
+  basin:'vanity',toilet:'wc',shower:'shower',mirror:'mirror'
+};
 const detailed = {
   sofa2:'sofa_02', sofa3:'sofa_03', armchair:'modern_arm_chair_01',
   coffeeTable:'modern_coffee_table_01', plant:'potted_plant_04', pot:'potted_plant_04'
@@ -14,6 +19,9 @@ const detailed = {
 const finishes=new Map();
 function updateFinish(m,role) {
   m.color.copy(m.userData.base);
+  if(m.name==='fabric') m.color.lerp(new THREE.Color(look.fabric.bed),0.6);
+  if(m.name==='sheet') m.color.set(look.linen);
+  if(m.name==='oak') m.color.multiply(new THREE.Color(look.wood).lerp(new THREE.Color(1,1,1),0.62));
   if(role) m.color.multiply(new THREE.Color(look.fabric[role]).lerp(new THREE.Color(1,1,1),0.64));
 }
 function fitModel(model,w,h,d,turn=false,role=null) {
@@ -22,6 +30,18 @@ function fitModel(model,w,h,d,turn=false,role=null) {
     if(!n.isMesh) return;
     const m=n.material;
     if(!finishes.has(m)) {
+      if(m.name==='oak'||m.name==='stone') {
+        const wood=m.name==='oak';
+        const opts=finish(wood?'wood-dark':'marble-warm',()=>null,{});
+        if(opts.map) {
+          m.map=opts.map;
+          if(opts.normalMap) m.normalMap=opts.normalMap;
+          if(opts.roughnessMap) m.roughnessMap=opts.roughnessMap;
+          m.color.copy(opts.color||new THREE.Color(1,1,1));
+        }
+      }
+      if(m.name==='sheet'||m.name==='fabric') dressMaterial(m,'linen');
+      if(m.name==='glass')m.depthWrite=false;
       const tint=role==='armchair' && !m.name.includes('pillow') ? null : role;
       m.userData.base=m.color.clone();
       m.userData.env0=m.envMapIntensity=0.8;
@@ -273,9 +293,28 @@ export async function addFurniture(parent, items, reg = null) {
   await Promise.all(items.map(async (it) => {
     const holder = new THREE.Group();
     const sofa=it.k==='sofa3'||it.k==='sofa2';
-    const file=Object.hasOwn(detailed,it.k)?detailed[it.k]:null;
+    const custom=Object.hasOwn(studio,it.k);
+    const file=custom?'studio-'+studio[it.k]:Object.hasOwn(detailed,it.k)?detailed[it.k]:null;
     const model=file && await load(file);
-    if(model) {
+    if(model && custom) {
+      const bed=it.k.startsWith('bed') && it.k!=='bedside';
+      // Faucet and padded headboard project above the usable surface.
+      const h=bed?3.82:it.k==='sink'?3.89:it.k==='basin'?3.41:it.h;
+      const fitted=fitModel(model,it.w,h,it.d);
+      if(it.flipScreen) fitted.scale.x=-1;
+      holder.add(fitted);
+      if(bed) {
+        const {w,d}=it;
+        holder.add(blanket(w,d*0.65,1.56,0.5,'linen',d*0.166));
+        holder.add(blanket(w+0.06,d*0.22,1.67,0.69,'throw',d*0.285));
+        const cushions=await load('throw_pillows_01');
+        if(cushions) {
+          const pair=fitModel(cushions,Math.min(w*0.78,3.28),1.3,1.1);
+          pair.position.set(0,1.5,-d/2+1.91);
+          holder.add(pair);
+        }
+      }
+    } else if(model) {
       const plant=it.k==='plant'||it.k==='pot';
       const height=plant?Math.min(it.h,it.w*1.5):it.k==='sofa2'?2.36:it.h;
       holder.add(fitModel(model,it.w,height,it.d,it.k==='coffeeTable',sofa?'sofa':it.k==='armchair'?'armchair':null));

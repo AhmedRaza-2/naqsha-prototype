@@ -52,13 +52,13 @@ export function buildDecor(L, pieces, look, styleId) {
     if (L.openings.some((p) => p.o === o && eq(p.c, wc) && Math.abs(p.at - mid) < (p.w + total) / 2 + 0.4)) continue;
     const beyond = o === 'h' ? roomAt(mid, wc - dir * 0.5) : roomAt(wc - dir * 0.5, mid);
     const face = wc + dir * ((beyond ? 0.2 : 0.42) + 0.03);                                   // the wall's inside face (an outside wall is thicker)
-    if ((styleId==='dha'||styleId==='bahria') && (it.k==='sofa3'||/^bed/.test(it.k))) {
+    if ((styleId==='timber'||styleId==='garden') && (it.k==='sofa3'||/^bed/.test(it.k))) {
       const half=Math.min(it.w/2,total/2+1.2);
       const start=mid-half,end=mid+half;
       if(!L.openings.some(p=>p.o===o && eq(p.c,wc) && Math.abs(p.at-mid)<half+p.w/2+0.18)) {
         const brass=new THREE.MeshStandardMaterial({color:'#c8a66a',metalness:0.54,roughness:0.31});
         const frame=(a,b,y,h,m)=>along(o,face,a,b,y,h,dir*0.018,0.032,m);
-        if(styleId==='dha') {
+        if(styleId==='timber') {
           const oak=new THREE.MeshStandardMaterial(finish('wood-dark',()=>null,{color:'#866247',roughness:0.47}));
           frame(start,end,0.44,9.85,oak);
           const seam=new THREE.MeshStandardMaterial({color:'#453831',roughness:0.58});

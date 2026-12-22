@@ -1,4 +1,4 @@
-// The front of the house, composed the way houses in Bahria Town and DHA are: not a flat wall with windows, but a few
+// The front of the house, composed the way houses in the region are: not a flat wall with windows, but a few
 // strong pieces in front of it. A front is described by a small set of design choices (its "genes"):
 //   entry    what stands at the door: a double-height frame, a canopy, or the style's own portico
 //   wall     a tall feature wall at the side away from the door (stacked stone, timber or dark render), with or without a slit
@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 export const FACADES = { portal: 'Deep portal', brick: 'Brick tower', frame: 'Entrance frame', tower: 'Feature wall', bands: 'Floating slabs', gen: 'A new variation', plain: 'Plain' };
-const AUTO = { courtyard:'portal', dha: 'bands', bahria: 'plain', gulf: 'portal', lahore: 'brick', paris: 'plain', modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
+const AUTO = { courtyard:'portal', timber: 'bands', garden: 'plain', gulf: 'portal', lahore: 'brick', paris: 'plain', modern: 'frame', box: 'bands', classic: 'frame', colonial: 'bands', spanish: 'tower', haveli: 'tower' };
 const PRESET = {
   portal: { entry: 'frame', wall: false, slabs: 'roof', fins: false, cladUp: false, win: 'L', fill: 'stone', frameW: 3.2, proj: 1.8, rise: 2 },
   brick: { entry: 'canopy', wall: true, wallMat: 'brick', slit: true, slabs: 'band', fins: false, cladUp: false, win: 'none', wallW: 0.28, proj: 1.6, rise: 1.9 },

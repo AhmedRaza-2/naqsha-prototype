@@ -91,7 +91,7 @@ export function buildCrown({ box, roofG, B, y, styleId, hip, mTrim, mExt, mBrick
       }
       block(x-0.5,end+0.5,-0.65,-0.34,-1.28,0,mTrim);
       break;
-    case 'dha': {
+    case 'timber': {
       const split = x+B.w*0.57;
       block(x-0.48,split,-0.7,0.2,-3.6,0,mTrim);
       block(x,split-0.12,-0.81,-0.71,-3.4,0,mSlats);
@@ -104,7 +104,7 @@ export function buildCrown({ box, roofG, B, y, styleId, hip, mTrim, mExt, mBrick
       }
       break;
     }
-    case 'bahria': {
+    case 'garden': {
       arcade(false,bays,-0.48,-1.7,mTrim);
       const base = hip ? 0.55 : 3.34, span = B.w*0.32;
       for(const a of [x,end-span]) {

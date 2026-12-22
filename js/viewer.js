@@ -243,8 +243,9 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     const lay = floor ? U : L;
     const r = lay?.rooms.find(q => q.id === id);
     if (!r) return false;
+    const wet=r.type.endsWith('bath'), kitchen=r.type==='kitchen';
     const seats=lay.furniture.filter(f=>f.room===r.id && r.id!==lay.gallery?.upper && r.id!==lay.play &&
-      ['sofa3','sofa2','armchair','bedKing','bedQueen','bedSingle','tableDining4','tableDining6'].includes(f.k));
+      (wet?['basin','shower','toilet']:kitchen?['stove','sink','fridge']:['sofa3','sofa2','armchair','bedKing','bedQueen','bedSingle','tableDining4','tableDining6']).includes(f.k));
     const centre=axis=>seats.reduce((sum,f)=>sum+f[axis],0)/seats.length;
     const cx = seats.length?0.65*centre('x')+0.35*(r.x+r.w/2):r.x+r.w/2;
     const cz = seats.length?0.65*centre('z')+0.35*(r.z+r.d/2):r.z+r.d/2;
@@ -266,7 +267,8 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         const delta=Math.atan2(f.z-z,f.x-x)-angle;
         return Math.cos(delta)<Math.cos(halfView*0.9);
       }).length;
-      const score = (hidden?-100:0) - cropped*6 + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
+      const inShower=wet && seats.some(f=>f.k==='shower' && Math.abs(x-f.x)<f.w/2 && Math.abs(z-f.z)<f.d/2);
+      const score = (hidden?-100:0) - (inShower?20:0) - cropped*(wet?1.2:3) + Math.hypot(x-cx,z-cz) + (seats.length ? Math.min(...seats.map(f=>Math.hypot(f.x-x,f.z-z))) : 0);
       if (!best || score > best.score) best={x,z,score};
     }
     if (!best) return false;
@@ -276,7 +278,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     state.inS=state.onRoofDeck=false;
     state.pos.set(best.x,eye+state.hs,best.z);
     state.yaw=Math.atan2(best.x-cx,best.z-cz);
-    state.pitch=seats.length?-0.2:-0.12;
+    state.pitch=wet?-0.43:kitchen?-0.24:seats.length?-0.2:-0.12;
     state.glide=0;
     setMode('walk');
     hooks.onFloor?.(floor);
@@ -327,9 +329,10 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     const cx = !moving ? orbit.target.x : person.visible ? person.position.x : camera.position.x, cz = !moving ? orbit.target.z : person.visible ? person.position.z : camera.position.z;
     // Rank by distance to the room envelope. A long lounge keeps its light
     // even if a neighbouring bathroom centre is closer to the visitor.
-    const rooms=here.rooms.filter(r=>!r.parent && !r.annex && r.type!=='stairs').map(r=>{
+    const rooms=here.rooms.filter(r=>!r.annex && r.type!=='stairs').map(r=>{
       const dx=Math.max(r.x-cx,0,cx-r.x-r.w), dz=Math.max(r.z-cz,0,cz-r.z-r.d);
-      return {r,d:Math.hypot(dx,dz)};
+      const insideBath=r.parent && dx===0 && dz===0;
+      return {r,d:insideBath?-1:Math.hypot(dx,dz)+(r.parent?1.5:0)};
     }).sort((a,b)=>a.d-b.d);
     // a lamp keeps its room while that room stays among the nearest few; reshuffling them every step made the light jump (a flicker)
     const want = rooms.slice(0, pool.length), key = (r) => lvl + ':' + r.id;
@@ -342,10 +345,10 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       dirty = true;
       p.userData.key = key(it.r); taken.add(p.userData.key);
       const {r}=it;
-      p.userData.power=Math.max(23,Math.min(54,Math.sqrt(r.w*r.d)*3.25));
+      p.userData.power=r.type.endsWith('bath')?24:r.type==='kitchen'?42:Math.max(23,Math.min(54,Math.sqrt(r.w*r.d)*3.25));
       p.intensity=p.userData.power*light.fill;
       p.distance=Math.min(21,Math.max(12,Math.max(r.w,r.d)*1.12));
-      p.position.set(r.x+r.w/2,lvl*STOREY+8.6,r.z+r.d/2);
+      p.position.set(r.x+r.w/2,lvl*STOREY+(r.type.endsWith('bath')?7.9:8.6),r.z+r.d/2);
     }
     for (const p of pool) p.visible = !!p.userData.key && keep.has(p.userData.key) && (moving || light.night > 0.25);      // outside views: the rooms are lit only once it gets dark
   }
