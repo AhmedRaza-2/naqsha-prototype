@@ -1,3 +1,4 @@
+import {roofRoom} from './roofroom.js';
 import { applyExtra } from './gallery.js';
 import { PRESETS, MARLA, ruleFor, hasOpenStair } from './layout.js';
 import { planSVG } from './svg.js';
@@ -181,8 +182,9 @@ function renderSummary() {
   const two = floors() === 2, cars = Math.max(1, +$('pcars').value || 1), g = readFloor('ground');
   const beds = two ? `${+$('pb').value + +$('pup').value} beds (${+$('pb').value} down, ${+$('pup').value} up)` : `${+$('pb').value} bed`;
   const bits = [PRESETS.find(p=>p.w===w && p.d===d)?.label || `${((w * d) / MARLA).toFixed(1)} marla`, `${fmtLen(w)} &times; ${fmtLen(d)}`, two ? 'two floors' : 'one floor', beds, `${cars} car${cars > 1 ? 's' : ''}`];
-  el.innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
   syncBrief();
+  if(!$('roofChoice').hidden && $('roofBed').checked) bits.push('+1 roof bedroom');
+  el.innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
   renderPlotPreview();
 }
 onFormChange(renderSummary);
@@ -585,6 +587,7 @@ function syncBrief(){
   const two=floors()===2, down=+$('pb').value, total=down+(two?+$('pup').value:0);
   const w=+$('pw').value,d=+$('pd').value;
   const wide=two && w>=27 && w<=32 && d>=49 && d<=54 && (w*d<=1580 || w===30);
+  $('roofChoice').hidden=!(two && ((w===25 && d===45)||(w===35 && d===65)));
   $('widthRow').hidden=!wide;
   $('sideField').hidden=w*d<=1580;
   $('totalBeds').replaceChildren(...Array.from({length:10},(_,i)=>new Option(String(i+1),String(i+1))));
@@ -626,6 +629,7 @@ $('splitChoice').onchange=()=>{
 $('carCount').onchange=()=>{ $('pcars').value=$('carCount').value; $('pcars').dispatchEvent(new Event('change',{bubbles:true}));syncBrief(); };
 $('bayMode').onchange=syncBrief;
 $('footprint').onchange=()=>{$('footprint').dataset.chosen='yes';renderSummary();renderAdvice();};
+$('roofBed').onchange=renderSummary;
 $('unitMode').onchange=()=>{
   const mode=$('unitMode').value;
   $('pstairs').value=mode==='family'?'inside':mode==='portions'?'separate':'auto';
@@ -714,7 +718,8 @@ async function generate(regen, btnId) {
     const draft = (prefs) => modelLayouts(S.plot, prefs, status,
       { exclude: regen ? S.seen : new Set(), temperature: regen ? 0.95 : 0.85, n: regen ? 24 : 18 });
     layouts = await draft(S.prefs);
-    if(!layouts.length && S.prefs.fullWidth) failure='This full-width layout needs 1 or 2 bedrooms downstairs and 2 upstairs, or 3 upstairs for a single family. Try standard setbacks for other arrangements.';
+    if(!layouts.length && S.prefs.roofBed) failure='For a roof bedroom try 1 down + 3 up in a single unit or 2 + 2 with standard setbacks and a covered porch.';
+    else if(!layouts.length && S.prefs.fullWidth) failure='This full-width layout needs 1 or 2 bedrooms downstairs and 2 upstairs, or 3 upstairs for a single family. Try standard setbacks for other arrangements.';
     else if(!layouts.length && S.prefs.unit==='portions') failure='Separate portions need private stairs and an upstairs kitchen. Try 2 bedrooms upstairs, a front terrace and standard setbacks.';
     // nothing valid for the exact request: ask the model again with fewer preferences, and say which one was dropped
     const { beds, baths, focus, porch, family = 'any' } = S.prefs;
@@ -748,7 +753,7 @@ async function generate(regen, btnId) {
     const passes = (L) => L.checks.every((c) => L.review.checks.includes(c) || c.level === 'ok' || (ownOpen && /coverage|natural light|ventilation/i.test(c.title)));
     const perfect = (ls) => ls.some(passes);
     for (const [prefs, note] of relax) {
-      if(S.prefs.unit==='portions'||S.prefs.fullWidth) break;
+      if(S.prefs.roofBed||S.prefs.unit==='portions'||S.prefs.fullWidth) break;
       // a two-storey ground floor must pass every rule (the first floor is drafted over it): a near miss is not kept
       // while a step down (a bedroom fewer here, which can go upstairs) still might pass
       if (layouts[0]?.plan.linked) break;
@@ -815,12 +820,12 @@ function readPrefs() {
     ?'atrium':$('extraSpace').value;
   const keepUtility=extra==='store'||(extra==='auto' && +$('pw').value*+$('pd').value>=2200);
   const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(keepUtility?[]:['store', 'study']))];
-  return { wideBay:!$('bayRow').hidden && $('bayMode').value==='double',fullWidth:!$('widthRow').hidden && $('footprint').value==='wide', unit:floors()===2?$('unitMode').value:'auto', extra, priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
+  return { roofBed:!$('roofChoice').hidden && $('roofBed').checked, wideBay:!$('bayRow').hidden && $('bayMode').value==='double',fullWidth:!$('widthRow').hidden && $('footprint').value==='wide', unit:floors()===2?$('unitMode').value:'auto', extra, priority:$('priority').value, openLiving: $('pflow').checked, openKitchen: $('popenk').value === 'yes', beds: +$('pb').value, baths: +$('pbaths').value, focus: $('pfocus').value, porch: $('pporch').value, cars: +$('pcars').value, family: $('pfamily').value,
     setbacks: Object.keys(setbacks).length ? setbacks : null, entrance: $('pentr').value, stairs: $('pstairs').value,
     lawn: $('plawn').value, omit, guestBath: $('pgbath').value,
     storeys: floors(), upBeds: +$('pup').value, upBaths: +$('pupbaths').value, terrace: $('pterr').value, upDrawing: $('pupdraw').value === 'yes', upOver: $('pupover').value === 'yes' };
 }
-const GROUND = ['wideBay','fullWidth','unit','extra','priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
+const GROUND = ['roofBed','wideBay','fullWidth','unit','extra','priority','openLiving', 'openKitchen', 'beds', 'baths', 'focus', 'porch', 'cars', 'family', 'setbacks', 'entrance', 'stairs', 'lawn', 'omit', 'storeys', 'guestBath'];
 const FIRST = ['upBeds', 'upBaths', 'terrace', 'upDrawing', 'upOver'];
 const same = (a, b, keys) => keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
@@ -899,7 +904,8 @@ function layoutCard(L) {
     const swap=floor===U && L.uppers.length>1 ? `<button class="upperSwap" type="button" aria-label="Next first floor">Option ${(L.upPick??0)+1}/${L.uppers.length} →</button>`:'';
     return `<figure><figcaption>${title} · ${floor.beds} bed${floor.beds===1?'':'s'} · ${baths} bath${baths===1?'':'s'} ${swap}</figcaption>${planSVG(floor,opts)}</figure>`;
   };
-  return sheet(L,'Ground')+(U?sheet(U,'First'):'');
+  const roof=roofRoom(U);
+  return sheet(L,'Ground')+(U?sheet(U,'First'):'')+(roof?sheet(roof,'Roof'):'');
 }
 $('layouts').onclick=e=>{
   if(!e.target.closest('.upperSwap')) return;
@@ -915,6 +921,8 @@ function syncPreview(){
   const L=S.sel;
   if(!L) return;
   const U=L.uppers?.[L.upPick??0];
+  $('roofTab').hidden=!roofRoom(U);
+  if($('roofTab').hidden && planLevel==='roof') planLevel='ground';
   $('layouts').dataset.level=U?planLevel:'ground';
   $('planFloors').hidden=!U;
   $('editFirst').hidden=S.prefs.storeys!==2;
@@ -1337,7 +1345,8 @@ function bindFacade() {
   $('ffront').value = S.site.facade || 'auto'; $('ffront').onchange = () => set('facade', $('ffront').value);
   $('fnew').onclick = () => { S.site.facadeSeed = (S.site.facadeSeed || 0) + 1; $('ffront').value = 'gen'; set('facade', 'gen'); };      // every press draws another front from the generator
   $('fmumty').value = S.site.mumty; $('fmumty').onchange = () => set('mumty', $('fmumty').value);
-  $('froof').value = S.site.roof; $('froof').onchange = () => set('roof', $('froof').value);
+  $('froof').disabled=!!roofRoom(S.up);
+  $('froof').value = $('froof').disabled?'flat':S.site.roof; $('froof').onchange = () => set('roof', $('froof').value);
   $('fwin').value = S.site.windows; $('fwin').onchange = () => set('windows', $('fwin').value);
   $('fshut').value = S.site.shutters ? '1' : '0'; $('fshut').onchange = () => set('shutters', $('fshut').value === '1');
   $('fclad').value = S.site.cladding; $('fclad').onchange = () => set('cladding', $('fclad').value);
@@ -1449,6 +1458,8 @@ function renderStyles() {
 function planSheet(styleId, renderFront) {
   const parts = [{ svg: planSVG(S.sel, { furniture: true }), cap: S.up ? 'Ground floor' : 'Floor plan' }];
   if (S.up) parts.push({ svg: planSVG(S.up, { furniture: true }), cap: 'First floor' });
+  const roof=roofRoom(S.up);
+  if(roof) parts.push({svg:planSVG(roof,{furniture:true}),cap:'Roof bedroom and mumty'});
   const front = renderFront(S.sel, styleId, S.up, { colors: S.colors, width: 1200, height: 800, site: S.site, view: $('fview').value });
   const size = (svg) => svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
   const H = 520, gap = 30, top = 70;
@@ -1464,7 +1475,7 @@ function planSheet(styleId, renderFront) {
     + `<text x="${x + fw / 2}" y="${top + H + 24}" text-anchor="middle" font-size="15" fill="#3a2f2c">Front of the house, ${STYLES[styleId].name}</text>`;
   x += fw + gap;
   const W = x;
-  const t = localize(`${S.plot.w} x ${S.plot.d} ft plot, ${S.up ? 'two storeys' : 'single storey'}, ${S.sel.beds}${S.up ? ' + ' + S.up.beds : ''} bedrooms`);
+  const t = localize(`${S.plot.w} x ${S.plot.d} ft plot, ${S.up ? 'two storeys' : 'single storey'}, ${S.sel.beds}${S.up ? ' + ' + S.up.beds : ''}${roof?' + 1 roof':''} bedrooms`);
   return { W, Ht: top + H + 50, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${top + H + 50}" font-family="Geist, Arial, sans-serif">`
     + `<rect width="100%" height="100%" fill="#fbf8f1"/><text x="${gap}" y="34" font-size="22" font-weight="600" fill="#3a2f2c">Naqsha AI house plan</text>`
     + `<text x="${gap}" y="56" font-size="14" fill="#6b5f5a">${t}. Concept only, not a stamped drawing.</text>${body}</svg>` };
@@ -1512,6 +1523,7 @@ function openViewer({ createViewer, timeName }, preview = false, upper = S.up) {
   const look = (preview ? $('flook').value : S.look) || STYLES[style].look || lookFor(STYLES[style].family);
   $('viewer').hidden = false;
   document.body.style.overflow = 'hidden';
+  $('vroofBed').hidden=!roofRoom(upper);
   $('vfloor').hidden = !upper; $('vfirst').hidden=!upper;
   $('vfloor').textContent = 'Go upstairs';
   $('vview').value = 'walk';
@@ -1687,6 +1699,7 @@ $('morelooks').onclick = () => {
 $('vcolors').onclick = () => { const p = $('vpalette'); p.hidden = !p.hidden; $('vcolors').setAttribute('aria-expanded', String(!p.hidden)); };
 $('vroof').onclick = () => { const v = S.viewer; v.setRoof(!v.roofVisible); $('vroof').textContent = v.roofVisible ? 'Hide roof' : 'Show roof'; };
 $('vreset').onclick = () => S.viewer.resetWalk();
+$('vroofBed').onclick=()=>S.viewer.visitRoof();
 $('vfloor').onclick = () => S.viewer.setFloor(S.viewer.floor ? 0 : 1);
 function immersive(on) {
   $('viewer').classList.toggle('immersive',on);

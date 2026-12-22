@@ -1,3 +1,4 @@
+import {mumtyBox,roofRoom} from './roofroom.js';
 import * as THREE from 'three';
 import { finish, lightweight, daylight } from './surfaces.js';
 export { prepareSurfaces } from './surfaces.js';
@@ -172,7 +173,9 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const { w: W, d: D } = L.plot;
   const { B, rule } = L;
   const linked=!!(L.plan?.linked && U?.plan?.linked);
-  const outdoor=!linked && hasOpenStair(L,U);
+  const suite=roofRoom(U);
+  if(suite) site.roof='flat';
+  const outdoor=!suite && !linked && hasOpenStair(L,U);
   const shafts=linked?(L.open||[]).filter(p=>p.type==='courtyard'):[];
   const atrium=site.extra==='atrium'?galleryOpening(L,U):null;
 
@@ -850,23 +853,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const upStairs = U && U.rooms.find((r) => r.type === 'stairs');
 
   // ---------- the stair-head room (mumty): at least 10 x 14 ft, over the stairs and grown towards the middle of the roof ----------
-  const MUM = { short: 10, long: 14 };
-  const mumtyBox = (sr, RB) => {
-    if (!sr || site.roof === 'hip') return null;
-    const alongX = sr.w >= sr.d, m = 1.4, cx = RB.x + RB.w / 2, cz = RB.z + RB.d / 2;
-    const grow = (lo, hi, want, c, l0, l1) => {                    // widen [lo, hi] to `want`, towards c, inside [l0, l1]
-      let need = want - (hi - lo);
-      if (need <= 0) return [lo, hi];
-      const up = c >= (lo + hi) / 2;
-      const take = (room) => { const g = Math.max(0, Math.min(need, room)); need -= g; return g; };
-      if (up) { hi += take(l1 - hi); lo -= take(lo - l0); } else { lo -= take(lo - l0); hi += take(l1 - hi); }
-      return [lo, hi];
-    };
-    const [x0, x1] = grow(sr.x, sr.x + sr.w, alongX ? MUM.long : MUM.short, cx, RB.x + m, RB.x + RB.w - m);
-    const [z0, z1] = grow(sr.z, sr.z + sr.d, alongX ? MUM.short : MUM.long, cz, RB.z + m, RB.z + RB.d - m);
-    return { x0, x1, z0, z1, rb: RB, sr };
-  };
-  const mum = outdoor || linked ? null : mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
+  const mum = outdoor || linked || site.roof==='hip' ? null : mumtyBox(U ? upStairs : stairsRoom, U ? U.B : B);
 
   // ---------- roof ----------
   // slab over a storey (with a stairwell hole when the storey above reaches it), a parapet round it, a cornice, a water tank
@@ -958,7 +945,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       box(midG, sx0 - 0.15, sx1 + 0.15, H - 0.3, H + SLAB + 0.05, U.B.z - 0.15, U.B.z + 0.05, mTrim, false);
     }
     curColl = roofColliders;
-    const roofBox=outdoor ? {...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d} : U.B;
+    const roofBox=outdoor && !U.plan.unit ? {...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d} : U.B;
     roofOf(roofBox, STOREY + H, roofG, 2.6, !linked && !outdoor && upStairs && site.roof !== 'hip' ? upStairs : null, true);      // the stairs go on up through the roof slab
     curColl = colliders;
     // a guard wall round the terrace edge keeps walkers on the slab
@@ -1297,7 +1284,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     // one wall of the room: ax 'x' runs along x (thick in z), 'z' along z; a0..a1 its length, c0..c1 its thickness; room: +1 when the room is on the larger-coordinate side
     const bxw = (ax, a0, a1, c0, c1, y0, y1, m, collide) => (ax === 'x' ? box(roofG, a0, a1, yR + y0, yR + y1, c0, c1, m, collide) : box(roofG, c0, c1, yR + y0, yR + y1, a0, a1, m, collide));
     const mwall = (ax, a0, a1, c0, c1, room, op) => {
-      const skin = (q0, q1, y0, y1) => (room > 0 ? bxw(ax, q0, q1, c1 - 0.04, c1, y0, y1, mInt, false) : bxw(ax, q0, q1, c0, c0 + 0.04, y0, y1, mInt, false));
+      const skin = (q0, q1, y0, y1) => (room > 0 ? bxw(ax, q0, q1, c1 - 0.04, c1 + 0.015, y0, y1, mInt, false) : bxw(ax, q0, q1, c0 - 0.015, c0 + 0.04, y0, y1, mInt, false));
       const solidPart = (q0, q1, y0, y1, collide) => { if (q1 - q0 < 0.02) return; bxw(ax, q0, q1, c0, c1, y0, y1, mExt, collide); skin(q0, q1, y0, y1); };
       if (!op) { solidPart(a0, a1, 0, wh, true); return; }
       solidPart(a0, op.o0, 0, wh, true); solidPart(op.o1, a1, 0, wh, true);
@@ -1313,7 +1300,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       }
     };
     const opening = (a0, a1, kind) => {                              // an opening in the middle of a wall's length
-      const m = (a0 + a1) / 2;
+      const m = kind==='door' && suite ? suite.openings.find(o=>o.room==='mumty').at : (a0 + a1) / 2;
       if (kind === 'door') return { o0: m - gw / 2, o1: m + gw / 2, sill: 0, top: gh };
       const w = Math.min(3.6, a1 - a0 - 4);
       return w >= 2.4 ? { window: true, o0: m - w / 2, o1: m + w / 2, sill: 3, top: 6.6 } : null;
@@ -1326,7 +1313,8 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     mwall('x', ix0, ix1, iz1, iz1 + t, -1, opening(ix0, ix1, wants.n));
     // the door: a wooden leaf hinged at one side, shut until the visitor opens it
     {
-      const g = doorOnX ? [(z0 + z1) / 2 - gw / 2, (z0 + z1) / 2 + gw / 2] : [(ix0 + ix1) / 2 - gw / 2, (ix0 + ix1) / 2 + gw / 2];
+      const gap=doorOnX?opening(z0,z1,'door'):opening(ix0,ix1,'door');
+      const g=[gap.o0,gap.o1];
       const wc = doorOnX ? (dSign > 0 ? ix1 + t / 2 : ix0 - t / 2) : (dSign > 0 ? iz1 + t / 2 : iz0 - t / 2);
       const frame = (a0, a1, y0, y1) => bxw(doorOnX ? 'z' : 'x', a0, a1, wc - 0.3, wc + 0.3, y0, y1, mFrame, false);
       frame(g[0] - 0.2, g[0] + 0.03, 0, gh + 0.2); frame(g[1] - 0.03, g[1] + 0.2, 0, gh + 0.2); frame(g[0] - 0.2, g[1] + 0.2, gh - 0.03, gh + 0.2);
@@ -1339,6 +1327,35 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       pivot.add(leaf); roofG.add(pivot);
       const door = { kind: 'swing', pivot, open, t: 0, target: 0, upper: true, roof: true, dy: yR, mesh: leaf, name: 'roof', x: doorOnX ? wc : (g[0] + g[1]) / 2, z: doorOnX ? (g[0] + g[1]) / 2 : wc, main: false, col: { ...col, door: null, k: 'door' } };
       door.col.door = door; leaf.userData.door = door; roofColliders.push(door.col); doorList.push(door);
+    }
+    if(suite){
+      const {x,z,w,d}=suite.room;
+      const entrance={o0:x+0.9,o1:x+4.1,sill:0,top:gh};
+      mwall('x',x,x+w,z-t,z,1,entrance);
+      mwall('x',x,x+w,z+d,z+d+t,-1,null);
+      mwall('z',z-t,z+d+t,x-t,x,1,null);
+      mwall('z',z-t,z+d+t,x+w,x+w+t,-1,opening(z,z+d,'window'));
+      box(roofG,x-t,x+w+t,yR+wh,yR+wh+0.4,z-t,z+d+t,mConcrete,false);
+      plane(x,x+w,z,z+d,yR+0.04,mDoor,roofG);
+      const ceiling=plane(x,x+w,z,z+d,yR+wh-0.04,mCeil,roofG);
+      ceiling.rotation.x=Math.PI/2;
+      const pivot=new THREE.Group();
+      pivot.position.set(entrance.o0,yR+0.06,z-t/2);
+      const leaf=new THREE.Mesh(new THREE.BoxGeometry(3.15,gh-0.08,0.12),mDoor);
+      leaf.position.set(1.58,gh/2,0);
+      pivot.add(leaf);roofG.add(pivot);
+      const col={x0:entrance.o0,x1:entrance.o1,z0:z-t,z1:z,k:'door'};
+      const door={kind:'swing',pivot,open:-Math.PI/2,t:0,target:0,upper:true,roof:true,dy:yR,mesh:leaf,name:'Roof bedroom',x:x+2.5,z:z-t/2,main:false,col};
+      col.door=leaf.userData.door=door;
+      roofColliders.push(col);doorList.push(door);
+      if(furniture){
+        const group=new THREE.Group();
+        group.position.y=yR+0.05;roofG.add(group);
+        furnReady.push(addFurniture(group,suite.furniture,{rugs:[],art:[]}));
+        for(const f of suite.furniture) roofColliders.push({x0:f.x-f.w/2,x1:f.x+f.w/2,z0:f.z-f.d/2,z1:f.z+f.d/2,k:'furniture'});
+        const lamp=new THREE.PointLight('#ffe7cd',26,18,2);
+        lamp.position.set(x+w/2,yR+7,z+d/2);roofG.add(lamp);
+      }
     }
     // the floor (round the stair opening), the ceiling and a lamp
     {
@@ -1431,7 +1448,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const carportAtFront = porch && !innerPorch;
   // the composition of the front (facade.js): a frame round the entrance, a feature wall or floating slabs, in front of the walls of the plan
   if (site.facade === 'auto') {
-    const crownBox=outdoor?{...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d}:U?.B||B;
+    const crownBox=outdoor && !U.plan.unit?{...U.B,z:upStairs.z+upStairs.d,d:U.B.z+U.B.d-upStairs.z-upStairs.d}:U?.B||B;
     buildCrown({ box, roofG, world, B: crownBox, y: (U ? STOREY : 0) + H + SLAB, styleId,
       hip: site.roof === 'hip', mTrim, mExt, mBrick, mFrame, mSlats, mAccent, mGlass, mRoofTile });
   }
@@ -1796,7 +1813,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   /** Every material that mirrors the surroundings, with its daylight strength (the lighting dims them at night). */
   const envMaterials = () => { const set = new Set(furnitureMaterials()); scene.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) set.add(m); }); for (const m of set) if (m.userData.env0 == null) m.userData.env0 = m.envMapIntensity; return [...set]; };
-  return { facadeUpper: facU, furnitureFloors, hemi, tray, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
+  return { roofBedroom:suite?.room, facadeUpper: facU, furnitureFloors, hemi, tray, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
 }
 
 function disposeScene(scene) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Naqsha AI - Plot to 3D Walkthrough</title>
   <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=units1">
+  <link rel="stylesheet" href="styles.css?v=units2">
   <meta name="theme-color" content="#f4f6f7">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("naqsha-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill=%27%23111d27%27/%3E%3Cpath d='M9 23V9h14M9 16h8v7' fill='none' stroke=%27%23ffffff%27 stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
@@ -110,6 +110,7 @@
             <label class="unitRow">Cars<select id="carCount"><option value="1">1 car</option><option value="2">2 cars</option><option value="3">3 cars</option><option value="4">4 cars</option><option value="5">5 cars</option><option value="6">6 cars</option></select></label>
             <label class="unitRow" id="widthRow">Footprint<select id="footprint"><option value="wide">Full width · concept</option><option value="standard">Standard setbacks</option></select></label>
             <label id="bayRow" class="unitRow" hidden>Parking plan<select id="bayMode"><option value="guest">Keep drawing · 1 bay</option><option value="double">2 bays · skip drawing &amp; guest bath</option></select></label>
+            <label id="roofChoice" hidden><input type="checkbox" id="roofBed"> +1 bedroom beside mumty · flat roof, no bath</label>
             <p class="fine" id="splitNote" role="status"></p>
             <details class="briefMore"><summary>Room details &amp; extras</summary>
             <p class="fieldhelp" id="roomhelp">Use + and − for room counts. Select the extras you want to include.</p>
@@ -218,7 +219,7 @@
       </div>
       <div class="planTools">
         <div id="planFloors" class="seg" role="group" aria-label="Show floor">
-          <button data-level="both">Both</button><button data-level="ground">Ground</button><button data-level="first">First</button>
+          <button data-level="both">Both</button><button data-level="ground">Ground</button><button data-level="first">First</button><button id="roofTab" data-level="roof" hidden>Roof</button>
         </div>
         <label><input id="compareFurniture" type="checkbox"> Furniture</label>
         <button class="btn" id="zoomPlan">Enlarge</button>
@@ -394,6 +395,7 @@
       <button class="btn sm" type="button" id="viewtools" aria-expanded="false">Tools</button>
       <label class="sel" id="roomjump">Visit<select id="visit" aria-label="Visit a room"></select></label>
       <button class="btn sm" type="button" id="fullscreen">Full screen</button>
+      <button class="btn sm" id="vroofBed" hidden>Roof bedroom</button>
       <button class="btn sm" id="vfloor" hidden>Go upstairs</button>
       <button class="btn sm" id="vdoors">Open all doors</button>
       <button class="btn sm" id="vcolors" aria-expanded="false">Colours</button>
@@ -440,6 +442,6 @@
   </div>
 
   <footer>Concept only. Not an approved, stamped or structural drawing. Setbacks are indicative; confirm with your development authority and a registered architect.</footer>
-  <script type="module" src="js/main.js?v=units1"></script>
+  <script type="module" src="js/main.js?v=units2"></script>
 </body>
 </html>

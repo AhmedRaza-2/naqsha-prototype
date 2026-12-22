@@ -801,7 +801,7 @@ footer { color: var(--ink-soft); }
 @media (max-width:760px) {
   #viewer .hud.top-right { flex-wrap:wrap; overflow:visible; }
   #viewer #viewtools { display:inline-flex; }
-  #viewer .top-right:not(.expanded) > :is(#vcutl,#vfloor,#vdoors,#vcolors,#vroof,#vreset,#vplans,#vfirst) { display:none; }
+  #viewer .top-right:not(.expanded) > :is(#vcutl,#vroofBed,#vfloor,#vdoors,#vcolors,#vroof,#vreset,#vplans,#vfirst) { display:none; }
   #viewer .top-right > .sel:first-child { flex:1; min-width:0; }
   #viewer #vview { min-width:0; width:100%; }
   #viewer .hud.palette { top:158px; max-height:calc(100dvh - 170px); }
@@ -1033,3 +1033,8 @@ body:has(#s2:not([hidden])) footer {display:none}
 #finishOptions summary {cursor:pointer;font-weight:600;padding:12px}
 #splitNote:empty {display:none}
 @media(max-width:520px){#blk-house .unitRow:not([hidden]){grid-template-columns:92px minmax(0,1fr);font-size:12px}#blk-house .unitRow select{font-size:12px}}
+
+#roofChoice[hidden],#vroofBed[hidden],#layouts:not([data-level=roof]) figure:nth-child(3),#layouts[data-level=roof] figure:not(:nth-child(3)){display:none!important}
+#roofChoice{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+#roofChoice input{width:18px;height:18px;accent-color:#087561}
+@media(max-width:480px){#planFloors button{padding-inline:7px}}

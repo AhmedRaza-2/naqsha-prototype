@@ -306,3 +306,31 @@ test('full width schemes retain real beds, a fitted kitchen and the requested pa
     }
   }
 });
+
+import {roofRoom} from '../js/roofroom.js';
+test('5 and 10 marla paired plans fit double beds and an optional roof bedroom', async()=>{
+  for(const [w,d] of [[25,45],[35,65]]) {
+    for(const [unit,beds,upBeds] of [['family',1,3],['portions',2,2],['family',2,2]]) {
+      const plans=await modelLayouts({w,d},{storeys:2,unit,beds,upBeds,baths:beds+1,cars:1,roofBed:true});
+      assert.equal(plans.length,3);
+      const zones=new Set();
+      for(const g of plans){
+        zones.add(g.rooms.filter(r=>['kitchen','dining','study','drawing','store','bed'].includes(r.type))
+          .map(r=>r.type+'@'+r.z).sort().join(','));
+        const upper=await upperLayouts(g,{beds:upBeds});
+        assert.ok(upper.length);
+        for(const l of [g,...upper]){
+          assert.equal(l.furniture.filter(f=>['bedQueen','bedKing'].includes(f.k)).length,l===g?beds:upBeds);
+        }
+        for(const u of upper){
+          const roof=roofRoom(u),r=roof.room;
+          assert.ok(r.z>=roof.rooms[1].z+roof.rooms[1].d+5);
+          assert.ok(r.z+r.d<=u.B.z+u.B.d && r.x+r.w<=u.B.x+u.B.w);
+          assert.match(planSVG(roof,{furniture:true}),/Roof Bed/i);
+          assert.equal(roofRoom({...u,plan:{...u.plan,roofBed:false}}),null);
+        }
+      }
+      assert.equal(zones.size,3,w+' '+unit+' '+beds);
+    }
+  }
+});

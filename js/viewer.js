@@ -220,6 +220,16 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function setCutaway(c) { state.cutaway = c; if (state.mode==='doll') return setMode('doll'); applyCutaway(); shadowDirty = true; hooks.onMode?.(state.mode, roofG.visible); }
   function resetWalk() { state.floor = 0; state.hs = 0; state.inS = false; state.onRoofDeck = false; state.pos.set(start, EYE, entryZ); state.yaw = Math.PI; state.pitch = 0; hooks.onFloor?.(0); if (ORBIT.includes(state.mode) || state.mode === 'rise') setMode('walk'); }
   /** Climb to the first floor (or come back down): the visitor appears just beyond the door of the stairs. */
+  function visitRoof(){
+    const r=S.roofBedroom;
+    if(!r) return;
+    setMode('walk');
+    state.floor=1;state.hs=2*STOREY;state.onRoofDeck=true;state.inS=false;
+    state.pos.set(r.x+2.5,state.hs+eye,r.z+1.7);
+    state.yaw=Math.atan2(2.5-r.w/2,1.7-r.d+4);
+    state.pitch=-0.22;
+    hooks.onFloor?.(1);dirty=true;
+  }
   function setFloor(f) {
     if (!U) return;
     const at = stairs ? stairs.entry[f ? 1 : 0] : { x: S.stairsRoom.x + S.stairsRoom.w / 2, z: S.stairsRoom.z + S.stairsRoom.d / 2 };
@@ -690,7 +700,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         camera.position.set(head.x + bx * back, head.y + up, head.z + bz * back);
         camera.lookAt(head.x, head.y - 0.4 + state.pitch * 1.5, head.z);
       }
-      const mu = S.mumty, rn = onRoof() ? (mu && state.pos.x > mu.x0 && state.pos.x < mu.x1 && state.pos.z > mu.z0 && state.pos.z < mu.z1 ? 'Stair-head room' : inStairs(state.pos.x, state.pos.z) ? 'Stairs' : 'Roof') : roomAt(state.pos.x, state.pos.z);
+      const mu = S.mumty, rb=S.roofBedroom, rn = onRoof() ? (rb && state.pos.x>rb.x && state.pos.x<rb.x+rb.w && state.pos.z>rb.z && state.pos.z<rb.z+rb.d ? 'Roof bedroom' : mu && state.pos.x > mu.x0 && state.pos.x < mu.x1 && state.pos.z > mu.z0 && state.pos.z < mu.z1 ? 'Stair-head room' : inStairs(state.pos.x, state.pos.z) ? 'Stairs' : 'Roof') : roomAt(state.pos.x, state.pos.z);
       if (rn !== lastRoom) { lastRoom = rn; hooks.onRoom?.(rn); }
       if ((lightT += dt) > 0.2) {
         lightT = 0; placeLights();
@@ -749,7 +759,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
 
   return {
     visit, setEye(cm) { eye = cm / 30.48; dirty = true; },
-    setMode, setRoof, resetWalk, setFloor, setCutaway, setFov, startTour, stopTour, setTime, setLook,
+    setMode, setRoof, resetWalk, setFloor, visitRoof, setCutaway, setFov, startTour, stopTour, setTime, setLook,
     get time() { return time; }, get look() { return look; },
     setColors: (c) => { curColors = { ...curColors, ...c }; S.setColors(c); dirty = true; },
     setFloors: (f) => { site = { ...site, ...(f.living ? { floorLiving: f.living } : {}), ...(f.bed ? { floorBed: f.bed } : {}) }; S.setFloors(f); dirty = true; },
