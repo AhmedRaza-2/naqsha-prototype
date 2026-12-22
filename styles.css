@@ -904,3 +904,114 @@ footer { color: var(--ink-soft); }
  #viewer .top-right.expanded > .sel:first-child {flex:1 1 50%}
  .galleryNav span {font-size:.74rem}
 }
+
+/* Plan desk */
+main:has(#s2:not([hidden])) {padding-block:0}
+#s2:not([hidden]) {display:flex;flex-direction:column;height:calc(100dvh - 62px);min-height:430px;gap:8px;padding:10px 0;box-sizing:border-box}
+.planBar,.planTools,.panelHead {display:flex;align-items:center;gap:12px}
+.planBar {justify-content:space-between}
+#s2 h2 {font-size:1.3rem;margin:0}
+.planTools {justify-content:center}
+.planTools label {display:flex;align-items:center;gap:6px;font-size:14px}
+.planTools input {width:17px;height:17px;accent-color:var(--accent)}
+#s2 .seg button.on {background:var(--accent);color:var(--accent-ink)}
+#s2 .btn {padding:8px 14px;min-height:38px}
+#s2 [hidden],#layouts .sheets:not(.sel),#layouts[data-level=ground] figure:nth-child(2),#layouts[data-level=first] figure:first-child {display:none!important}
+#layouts {flex:1;display:block;min-height:0;margin:0}
+#layouts .sheets {height:100%;display:flex;gap:12px;justify-content:center}
+#layouts figure {margin:0;flex:1;min-width:0;background:white;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;padding:8px;align-items:center}
+#layouts figcaption,#planZoom figcaption {font-size:14px;font-weight:600;color:#27453e;text-align:center}
+#layouts svg {width:100%;min-height:0;flex:1;height:0;max-height:none}
+#s2 .planKey {justify-content:center;margin:0}
+#s2 #pairActions:not([hidden]) {margin:0;padding:0;position:static;background:none;border:none;gap:6px}
+#planInfo.flag {background:#fff2d3;color:#775018;border-color:#e6c484}
+#planPanel,#planZoom {width:min(1120px,96vw);max-width:96vw;max-height:94dvh;border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--surface);padding:0 16px 16px;box-sizing:border-box}
+#planPanel::backdrop,#planZoom::backdrop {background:#101c28a8}
+#planPanel .work {display:block}
+.panelHead {position:sticky;top:0;background:var(--surface);padding:12px 0;justify-content:space-between;z-index:5}
+.panelHead h3 {margin:0}
+#planZoom {background:white;width:96vw}
+#closeZoom {position:sticky;top:8px;left:90%;z-index:2}
+#planZoom figure {margin:8px auto;min-width:530px;max-width:780px}
+#planZoom svg {width:100%}
+#s1 #roomhelp,#s1 #splitNote,#bedSplit>.swlabel {display:none}
+.briefMore {margin-top:10px;font-size:.89rem}
+.briefMore summary {cursor:pointer;font-weight:600;color:var(--accent);padding:5px 0}
+#s1 .s1grid {display:block}
+#s1 .s1main {grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);align-items:start;gap:12px}
+#blk-plot {grid-column:1;grid-row:1}
+#blk-house {grid-column:2;grid-row:1/span 5}
+#s1 .s1side {position:static;margin-top:10px}
+#s1 .block {padding:16px;margin:0}
+#s1 .briefFloor {margin-top:9px;padding-top:8px}
+#s1 .ffsteps {display:grid;grid-template-columns:1fr;gap:5px}
+#s1 .step2 {display:grid;grid-template-columns:1fr auto auto auto;background:var(--bg-alt);padding:4px 10px;border-radius:10px}
+#s1 .step2 .lab {grid-column:auto}
+#s1 .ff {margin-top:6px}
+#s1 .quick summary {font-size:.92rem}
+@media(max-width:800px){
+ #s1 .s1main {grid-template-columns: minmax(0,1fr)}
+ #blk-house {grid-column:1;grid-row:2}
+ #s1 .block {padding:12px}
+ #s1 .presets {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ #s1 .chip {padding:7px 3px;min-width:0}
+ #s1 .chip span {font-size:11px}
+ #s1 h1 {font-size:1.35rem;margin-bottom:10px}
+ #s2 h2:has(+ #planChoices:not([hidden])) {display:none}
+ #s2 .seg button,#s2 .btn {font-size:13px;padding:7px 9px}
+ #s2 .planTools,#s2 .planBar {gap:6px;justify-content:space-between}
+ #s2 #pairActions .btn {padding:8px 6px;font-size:12px;flex:auto}
+ #s2 #pairActions:not([hidden]) {gap:4px}
+ #s2 .planKey span {font-size:11px}
+ #s2 .planKey {gap:7px}
+ #planFloors [data-level=both] {display:none}
+ #s2 .planTools label {font-size:12px;gap:2px}
+}
+
+body:has(#s2:not([hidden])) footer {display:none}
+#planPanel .stack[hidden] {display:none!important}
+#s1 .s1main>.quick,#s1 .s1main>#prefs {grid-column:1}
+@media(max-width:760px){
+ .top .steps li {padding:4px 2px;gap:4px;font-size:11px}
+ body:has(#s2:not([hidden])) .top {height:42px;padding:0 12px}
+ body:has(#s2:not([hidden])) .top> :is(.brand,.themebtn) {display:none}
+ #s2:not([hidden]) {height:calc(100dvh - 44px);padding-block:6px;gap:6px}
+ #s2 .planTools .btn,#s2 .planBar .btn {min-height:36px}
+ main:has(#s1:not([hidden])) {padding-top:10px}
+ body:has(#s1:not([hidden])) .top {gap:4px}
+ #s1 .chip strong {font-size:12px}
+ #s1 .chip span {font-size:10px}
+ #s1 .presets .chip {height:auto;min-height:46px}
+ #s1 .floorsrow {margin:0}
+ #s1 .briefMore {margin-top:4px}
+ #s1 .briefFloor {margin-top:4px}
+ #s1 .genin {gap:6px}
+ #s1 .sumline {font-size:11px}
+}
+@media(max-width:370px){
+ #s2 #pairActions .btn {padding:6px 4px;font-size:11px}
+ #s2 .seg button {padding-inline:7px}
+}
+
+@media(min-width:350px){
+ #s1 #ffhost .ffsteps {grid-template-columns:repeat(3,minmax(0,1fr))}
+ #s1 #ffhost .step2 {grid-template-columns:auto 1fr auto;gap:3px;padding:6px;min-width:0}
+ #s1 #ffhost .step2 .lab {grid-column:1/-1;text-align:center;min-width:0;font-size:13px}
+ #s1 #ffhost .step2 output {min-width:0;font-size:16px}
+ #s1 #firstHost .ffsteps {grid-template-columns:1fr auto;align-items:center}
+}
+@media(min-width:801px){
+ main:has(#s1:not([hidden])) {padding-top:14px}
+ #s1 h1 {font-size:26px;margin-bottom:12px}
+ #s1 .floorsrow {margin:4px 0}
+}
+@media(max-width:800px){
+ #s1 #ffhost .step2 .sb {min-width:30px;width:30px;min-height:34px;height:34px;padding:0}
+ #s1 #ffhost .step2 {gap:2px;padding:5px 2px}
+ #s1 #ffhost .step2 .lab {font-size:12px}
+ #s1 #firstHost .ffsteps {grid-template-columns:1fr}
+ #s1 #firstHost .fine {font-size:11px}
+ #s1 .floorsrow {margin-bottom:6px}
+ #s1 .sumline span:nth-child(2),#s1 .sumline span:nth-child(3) {display:none}
+ #s1 .briefFloor h4 {margin-bottom:4px}
+}

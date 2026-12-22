@@ -31,7 +31,7 @@
   <main>
     <section id="s1" class="step">
       <h1>Plan your home</h1>
-      <p class="lead">Enter your plot and rooms once. Compare complete plans, choose a front and walk through your home.</p>
+
       <div class="s1grid">
         <div class="s1main">
           <details class="card block quick" id="blk-describe">
@@ -72,9 +72,8 @@
 
           <div class="card block" id="blk-plot">
             <h3><span class="n">1</span>Plot size</h3>
-            <p class="fieldhelp">Choose a plot, slide to resize, or type exact dimensions. The width faces the road.</p>
             <div class="presets" id="presets" role="group" aria-label="Common plot sizes"></div>
-            <div class="plotAdjust">
+            <details class="briefMore"><summary>Custom dimensions</summary><div class="plotAdjust">
               <label for="plotScale">Plot area <output id="plotSize"></output></label>
               <input id="plotScale" type="range" min="3" max="60" step="0.5" value="5" aria-label="Plot area in marla">
               <button id="swapFront" class="btn sm" type="button">Swap width &amp; depth</button>
@@ -87,7 +86,7 @@
                 <select id="punit"><option value="ft">Feet</option><option value="gaz">Gaz (yards)</option><option value="m">Metres</option></select>
               </label>
             </div>
-            <p class="fine" id="plotinfo"></p>
+            <p class="fine" id="plotinfo"></p></details>
           </div>
 
           <div class="card block" id="blk-house">
@@ -100,14 +99,14 @@
               </div>
             </div>
             <p class="fieldhelp" id="roomhelp">Use + and − for room counts. Select the extras you want to include.</p>
-            <div id="bedSplit" hidden>
+            <div class="briefFloor"><h4>Ground floor</h4><div id="ffhost"></div></div>
+            <div class="briefFloor" id="upperBrief" hidden><h4>First floor</h4><div id="firstHost"></div></div>
+            <details class="briefMore" id="bedSplit" hidden><summary>Split 4 bedrooms across floors</summary>
               <span class="swlabel">Four bedrooms across two floors</span>
               <div class="splitOptions"><button class="btn sm" type="button" data-down="1">1 down · 3 up</button><button class="btn sm" type="button" data-down="2">2 down · 2 up</button><button class="btn sm" type="button" data-down="3">3 down · 1 up</button></div>
               <p class="fine" id="splitNote">One downstairs leaves more room for living. Upstairs space depends on the stair position.</p>
-            </div>
-            <div class="briefFloor"><h4>Ground floor</h4><div id="ffhost"></div></div>
-            <div class="briefFloor" id="upperBrief" hidden><h4>First floor</h4><div id="firstHost"></div></div>
-            <label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></label>
+            </details>
+            <details class="briefMore"><summary>Extra space</summary><label class="field">Extra space<select id="extraSpace"><option value="auto">Match the plot</option><option value="store">Keep a store or study where available</option><option value="play">Children’s play corner upstairs</option><option value="atrium">Double-height lounge with gallery where it fits</option></select></details></label>
             <div class="advice" id="advice" aria-live="polite"></div>
           </div>
 
@@ -203,21 +202,36 @@
     </section>
 
     <section id="s2" class="step" hidden>
-      <h2>Choose a layout</h2>
-      <p class="lead" id="s2sub"></p>
-      <label style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem"><input id="compareFurniture" type="checkbox" style="width:auto"> Show furniture on plans</label>
-      <details class="card regenform" id="regenform"><summary>Change rooms or generate new options</summary>
-        <div class="rfhead"><h3>What you asked for</h3><span class="fine">Change anything here and redraft. Only the ground floor is redrafted.</span></div>
+      <div class="planBar">
+        <h2>Floor plans</h2>
+        <div class="seg" id="planChoices" role="group" aria-label="House options"></div>
+        <button class="btn" id="planInfo">Details</button>
+      </div>
+      <div class="planTools">
+        <div id="planFloors" class="seg" role="group" aria-label="Show floor">
+          <button data-level="both">Both</button><button data-level="ground">Ground</button><button data-level="first">First</button>
+        </div>
+        <label><input id="compareFurniture" type="checkbox"> Furniture</label>
+        <button class="btn" id="zoomPlan">Enlarge</button>
+      </div>
+      <div id="layouts"></div>
+      <div class="planKey"><span>Living</span><span>Bedroom</span><span>Kitchen</span><span>Bath</span></div>
+      <p class="formerr" id="uerr" role="alert" hidden></p>
+      <div id="pairActions" hidden>
+        <button class="btn" data-go="1">Back</button>
+        <button class="btn" id="editGround">Edit ground</button>
+        <button class="btn" id="editFirst">Edit first</button>
+        <button class="btn primary" id="usePair">Elevations →</button>
+      </div>
+      <dialog id="planPanel">
+        <div class="panelHead"><h3 id="panelTitle">Plan details</h3><button class="btn" id="closePanel">Done</button></div>
+        <div id="planNotes"><p id="s2sub"></p><p id="planSummary"></p><p class="fine">Concept plan only. Confirm setbacks and structural requirements with a registered architect.</p>
+      <details class="card regenform" id="regenform"><summary>Change rooms</summary>
+        <div class="rfhead"><h3>What you asked for</h3><span class="fine">Change anything here and redraft. </span></div>
         <div id="gformhost"></div>
         <div class="regen-row"><button class="btn" id="regen">Regenerate layouts</button><span class="fine" id="regenhint">Not what you had in mind? Draft three new ones.</span></div>
       </details>
-      <div class="planKey"><span>Living</span><span>Bedroom</span><span>Kitchen</span><span>Bath</span></div>
-      <div class="grid3" id="layouts"></div>
-      <div id="pairActions" hidden>
-        <button class="btn" id="editGround">Edit ground floor</button>
-        <button class="btn" id="editFirst">First floor options</button>
-        <button class="btn primary" id="usePair">Choose elevation →</button>
-      </div>
+        </div>
       <div class="work">
       <section class="card editor" id="editor" hidden>
         <div class="editor-head">
@@ -237,8 +251,9 @@
         <div class="card"><h3>Areas</h3><div id="areas"></div></div>
       </div>
       </div>
-      <p class="formerr" id="uerr" role="alert" hidden></p>
-      <div class="nav"><button class="btn" data-go="1">Back</button><button class="btn primary" id="to3" disabled>Use this layout</button></div>
+        <button id="to3" hidden disabled>Review first floor</button>
+      </dialog>
+      <dialog id="planZoom"><button class="btn" id="closeZoom">Close</button><div></div></dialog>
     </section>
 
     <section id="su" class="step" hidden>

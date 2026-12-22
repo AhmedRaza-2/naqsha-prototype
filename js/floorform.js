@@ -100,8 +100,8 @@ function render(inst) {
   }
   const warn = [inst.note, ...a.msgs].filter(Boolean);
   inst.host.innerHTML = `${tabs}<div class="ffbody"><div class="ffsteps">${step('beds', 'Bedrooms', cfg.beds)}${floor==='ground'?step('baths', 'Washrooms', cfg.baths):'<span class="fine">One bath per bedroom</span>'}${floor === 'ground' ? step('cars', 'Cars to park', Math.max(1, +$('pcars').value)) : ''}</div>`
-    + `<div class="ffrooms">${rooms}</div>`
-    + `<p class="ffspace">About ${a.space} sq ft of floor on this level. The rooms you chose take about ${a.want}.</p>`
+    + `<details class="briefMore" ${inst.host.querySelector('details[open]')?'open':''}><summary>${floor==='ground'?'Living, kitchen & parking':'Terrace & upstairs rooms'}</summary><div class="ffrooms">${rooms}</div>`
+    + `<p class="ffspace">About ${a.space} sq ft of floor on this level. The rooms you chose take about ${a.want}.</p></details>`
     + `${warn.length ? `<p class="ffwarn" role="status">${warn.join(' ')}</p>` : ''}</div>`;
   inst.host.querySelectorAll('.sb').forEach((b) => {
     const k = b.closest('.step2').dataset.k, v = +b.dataset.d;

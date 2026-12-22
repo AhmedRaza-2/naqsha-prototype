@@ -38,12 +38,14 @@ if (/[?&]debug3d/.test(location.search)) window.__S = S;                  // for
 
 const SECTIONS = { 1: 's1', 2: 's2', 2.5: 'su', 3: 's3' };                  // 2.5: the first floor of a two-storey house
 function show(n) {
+  if($('planPanel').open) $('planPanel').close();
   for (const [k, id] of Object.entries(SECTIONS)) $(id).hidden = +k !== n;
   document.querySelectorAll('#steps li').forEach((li) => {
     const k = +li.dataset.s, at = Math.floor(n);
     li.classList.toggle('on', k === at);
     li.classList.toggle('done', k < at);
   });
+  if(n===2 && S.sel) syncPreview();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => show(+b.dataset.go)));
@@ -176,7 +178,7 @@ function renderSummary() {
   if (!el || !(w > 0 && d > 0)) return;
   const two = floors() === 2, cars = Math.max(1, +$('pcars').value || 1), g = readFloor('ground');
   const beds = two ? `${+$('pb').value + +$('pup').value} beds (${+$('pb').value} down, ${+$('pup').value} up)` : `${+$('pb').value} bed`;
-  const bits = [`${((w * d) / MARLA).toFixed(1)} marla`, `${fmtLen(w)} &times; ${fmtLen(d)}`, two ? 'two floors' : 'one floor', beds, `${cars} car${cars > 1 ? 's' : ''}`];
+  const bits = [PRESETS.find(p=>p.w===w && p.d===d)?.label || `${((w * d) / MARLA).toFixed(1)} marla`, `${fmtLen(w)} &times; ${fmtLen(d)}`, two ? 'two floors' : 'one floor', beds, `${cars} car${cars > 1 ? 's' : ''}`];
   el.innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
   renderPlotPreview();
 }
@@ -822,55 +824,91 @@ mountFloorForm($('uformhost'), 'first');
 const upKeyOf = (L) => JSON.stringify(boxAndStairs(L.rects)) + (S.prefs && S.prefs.upOver ? 'over' : '');
 const terraceTag = (L) => { const t = terraceArea(L.rects); return t >= 40 ? `terrace ${fmtArea(t)}` : 'no terrace'; };
 /** The card of a ground-floor layout: with its first floor beside it once that is drafted. */
-$('compareFurniture').onchange=()=>{
-  S.layouts.forEach((L,i)=>{ $('layouts').children[i].innerHTML=layoutCard(L,i); });
+const narrowPlans=matchMedia('(max-width: 800px)');
+let planLevel='both';
+narrowPlans.onchange=()=>{
+  if(!S.sel) return;
+  planLevel=narrowPlans.matches?'ground':'both';
+  $('compareFurniture').onchange();
+  syncPreview();
 };
-function layoutCard(L, i) {
-  const furniture=$('compareFurniture').checked;
-  const warn = L.checks.length - L.score;
-  const combined = L.rooms.some(r => r.type === 'lounge') && !L.rooms.some(r => r.type === 'dining');
-  const flowLabel = L.openLiving ? 'Open living and dining' : combined ? 'Combined lounge and dining area' : 'No wide shared living and dining wall';
-  const zone = type => {
-    const r = L.rooms.find(q=>q.type===type);
-    if(!r) return '';
-    const depth=(r.z+r.d/2-L.B.z)/L.B.d;
-    return r.name+' '+(depth<0.35?'front':depth>0.65?'rear':'middle')+' '+(r.x+r.w/2<L.B.x+L.B.w/2?'left':'right');
+function layoutCard(L) {
+  const U=L.uppers?.[L.upPick??0];
+  if(U) applyExtra(L,U,S.prefs.extra);
+  const opts={furniture:$('compareFurniture').checked,openStair:!!U && hasOpenStair(L,U),
+    maxW:350,maxH:470,landscape:!narrowPlans.matches};
+  const sheet=(floor,title)=>{
+    const baths=floor.rooms.filter(r=>r.type.endsWith('bath')).length;
+    return `<figure><figcaption>${title} · ${floor.beds} bed${floor.beds===1?'':'s'} · ${baths} bath${baths===1?'':'s'}</figcaption>${planSVG(floor,opts)}</figure>`;
   };
-  const lounge=L.rooms.find(r=>r.type==='lounge');
-  const metrics=lounge?'<p><strong>'+fmtArea(lounge.w*lounge.d)+'</strong> lounge · '+fmtArea(Math.max(...L.rooms.filter(r=>r.type==='bed').map(r=>r.w*r.d-(r.att?r.att.w*r.att.d:0)),0))+' largest bedroom excluding bath</p>':'';
-  const flow = metrics+(L.openings.some(o=>o.room==='stairs' && o.kind==='door' && !o.to)?'<p>Independent stair entrance from outside</p>':'')+'<p>'+L.beds+(L.beds===1?' bedroom':' bedrooms')+(S.prefs.storeys===2?' downstairs':'')+'</p><p>'+['drawing','kitchen','stairs'].map(zone).filter(Boolean).join(' · ')+'</p><p class="planReason">'+L.review.summary+'</p>'
-    + (S.prefs.openLiving ? '<p class="fine">'+flowLabel+'</p>' : '')
-    + (S.prefs.openKitchen ? '<p class="fine">'+(L.openKitchen?'Open kitchen':'Kitchen retained a door due to wall clearance')+'</p>':'');
-  const U = S.prefs.storeys === 2 && L.uppers ? L.uppers[L.upPick ?? 0] : null;
-  if (!U) return `${planSVG(L,{furniture})}<h4>${L.label}: ${L.tag}</h4>${flow}<p>${fmtArea(L.covered)} covered</p>${S.prefs.storeys === 2 ? '<p class="fine">The first floor is drafted when you choose this one.</p>' : ''}<span class="badge ${warn ? 'w' : ''}">${L.score}/${L.checks.length} checks passed</span>`;
-  const uw = U.checks.length - U.score;
-  const gallery=applyExtra(L,U,S.prefs.extra);
-  const openStair=hasOpenStair(L,U);
-  const detail=S.prefs.extra==='atrium'?(gallery?'Double-height lounge · '+fmtArea(gallery.w*gallery.d)+' void in 3D':'No clear gallery space in this pair'):'';
-
-  return `<div class="duo"><figure><figcaption>Ground floor</figcaption>${planSVG(L, { furniture, openStair, maxW: 350, maxH: 470, labels: true })}</figure><figure><figcaption>First floor · ${U.beds} bedrooms</figcaption>${planSVG(U, { furniture, openStair, maxW: 350, maxH: 470, labels: true })}</figure></div>`
-    + `<h4>House ${'ABCDEF'[i]}: ${L.tag}</h4>${flow}<p>${detail}</p><p>${fmtArea(L.covered)} + ${fmtArea(U.covered)} covered, ${terraceTag(U)}</p>${L.upNote ? `<p class="fine">${L.upNote}</p>` : ''}`
-    + `<span class="badge ${warn || uw ? 'w' : ''}">${L.score}/${L.checks.length} and ${U.score}/${U.checks.length} checks passed</span>`;
+  return sheet(L,'Ground')+(U?sheet(U,'First'):'');
 }
+function syncPreview(){
+  const L=S.sel;
+  if(!L) return;
+  const U=L.uppers?.[L.upPick??0];
+  $('layouts').dataset.level=U?planLevel:'ground';
+  $('planFloors').hidden=!U;
+  $('editFirst').hidden=S.prefs.storeys!==2;
+  $('usePair').textContent=!U && S.prefs.storeys===2?'Draft first floor':'Elevations →';
+  for(const b of $('planFloors').children){
+    b.classList.toggle('on',b.dataset.level===planLevel);
+    b.setAttribute('aria-pressed',b.dataset.level===planLevel);
+  }
+  for(const [i,b] of [...$('planChoices').children].entries()){
+    const active=S.layouts[i]===L;
+    b.classList.toggle('on',active);
+    b.setAttribute('aria-pressed',active);
+  }
+  const warnings=[L,U].filter(Boolean).flatMap(f=>f.checks.filter(c=>c.level!=='ok'));
+  const changed=S.note || L.upNote || warnings.length;
+  $('planInfo').textContent=changed?'⚠ Review':'Details';
+  $('planInfo').title=changed?[S.note,L.upNote,...warnings.map(c=>c.title)].filter(Boolean).join(' · '):'Areas and checks';
+  $('planInfo').classList.toggle('flag',!!changed);
+  $('s2sub').textContent=localize([S.note,L.upNote].filter(Boolean).join(' '));
+  $('planSummary').textContent=[L.tag,L.review.summary,U&&terraceTag(U),...warnings.map(c=>c.title+' — '+c.detail)].filter(Boolean).join(' · ');
+}
+$('compareFurniture').onchange=()=>{
+  S.layouts.forEach((L,i)=>{ $('layouts').children[i].innerHTML=layoutCard(L); });
+};
+for(const b of $('planFloors').children) b.onclick=()=>{planLevel=b.dataset.level;syncPreview();};
+$('zoomPlan').onclick=()=>{
+  const host=$('planZoom').querySelector('div');
+  host.replaceChildren(...[...$('layouts').querySelectorAll('.sel figure')].filter(f=>f.offsetWidth).map(f=>f.cloneNode(true)));
+  $('planZoom').showModal();
+  $('planZoom').scrollTop=0;
+};
+$('closeZoom').onclick=()=>$('planZoom').close();
+function openPanel(editing){
+  $('panelTitle').textContent=editing?'Edit ground floor':'Plan details';
+  $('planNotes').hidden=editing;
+  $('editor').hidden=!editing;
+  $('planPanel').querySelector('.stack').hidden=editing;
+  $('planPanel').showModal();
+  $('planPanel').scrollTop=0;
+  if(editing) window.dispatchEvent(new Event('resize'));
+}
+$('closePanel').onclick=()=>$('planPanel').close();
+$('planInfo').onclick=()=>openPanel(false);
 function renderLayouts() {
-  const L0 = S.layouts[0], two = S.prefs.storeys === 2, houses = two && S.layouts.some((L) => L.uppers);
-  $('s2').querySelector('h2').textContent = houses ? 'Choose your house' : two ? 'Choose the ground floor' : 'Choose a layout';
-  $('to3').textContent = houses ? 'Use this house' : two ? 'Use this ground floor' : 'Use this layout';
-  $('s2sub').textContent=localize(`${S.plot.w} × ${S.plot.d} ft · ${S.layouts.length} ${two?'paired plans':'layouts'}. Select a plan to choose an elevation or edit rooms. ${S.layouts.length<3?'Fewer than three layouts fitted this brief. ':''}${S.note||''}`);
-  $('pairActions').hidden=true;
-  const host = $('layouts');
-  host.innerHTML = '';
-  S.layouts.forEach((L, i) => {
-    const el = document.createElement('button');
-    el.className = 'opt';
-    el.innerHTML = layoutCard(L, i);
-    el.onclick = () => select(L.id);
-    host.appendChild(el);
+  if($('planPanel').open) $('planPanel').close();
+  $('regenform').open=false;
+  planLevel=narrowPlans.matches?'ground':'both';
+  $('planChoices').replaceChildren();
+  $('layouts').replaceChildren();
+  editor?.destroy(); editor=null; editIdx=-1; editState.clear();
+  S.layouts.forEach((L,i)=>{
+    const el=document.createElement('div');
+    el.className='sheets';
+    el.innerHTML=layoutCard(L);
+    $('layouts').appendChild(el);
+    const b=document.createElement('button');
+    b.textContent='Plan '+String.fromCharCode(65+i);
+    b.onclick=()=>select(L.id);
+    $('planChoices').appendChild(b);
   });
-  $('to3').disabled = true;
-  editor?.destroy(); editor = null; editIdx = -1; editState.clear(); $('editor').hidden = true;
-  $('checks').innerHTML = '<li><span></span><span>Select a layout to see its rule check and areas.</span></li>';
-  $('areas').innerHTML = ''; $('chkscore').textContent = '';
+  $('planChoices').hidden=S.layouts.length<2;
+  if(S.layouts.length) select(S.layouts[0].id);
 }
 let editor = null, editIdx = -1;
 const editState = new Map();                                    // per layout: { original, history }, kept while switching layouts
@@ -890,7 +928,7 @@ function select(id) {
   if (S.prefs.storeys === 2) $('to3').textContent = S.sel.uppers ? 'Review first floor' : 'Draft first floor';
   if (editor && editIdx === idx) return;                         // clicking the layout being edited: keep the editor as it is
   // editor: dragging a wall edits the plan; the rule check, cost, card and 3D all use the edited layout
-  const fresh = $('editor').hidden || idx!==editIdx;
+
   editor?.destroy();
   $('editor').hidden = false;
   editIdx = idx;
@@ -914,14 +952,14 @@ function select(id) {
       showChecks();
       if (S.prefs.storeys===2) $('to3').textContent=L.uppers ? 'Review first floor' : 'Draft first floor';
       if (live) return;                                          // the card thumbnail is redrawn when the drag ends
-      card.innerHTML = layoutCard(L, idx);
+      card.innerHTML = layoutCard(L, idx); syncPreview();
     },
   });
   $('pairActions').hidden=false;
   $('editFirst').hidden=S.prefs.storeys!==2;
-  if (fresh) $('pairActions').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  syncPreview();
 }
-$('editGround').onclick=()=>$('editor').scrollIntoView({block:'start'});
+$('editGround').onclick=()=>openPanel(true);
 $('editFirst').onclick=()=>$('to3').click();
 $('usePair').onclick=()=>{
   const L=S.sel;
@@ -1588,7 +1626,7 @@ $('vplans').onclick=()=>{
   S.wantStyle=S.style;
   $('vback').click(); show(2);
   if (!editor && S.sel) select(S.sel.id);
-  $('editor').scrollIntoView({block:'start'});
+  openPanel(true);
 };
 $('vfirst').onclick=()=>{
   S.wantStyle=S.style;
