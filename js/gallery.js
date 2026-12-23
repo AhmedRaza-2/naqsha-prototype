@@ -9,7 +9,19 @@ export function galleryOpening(lower, upper) {
   const w=Math.min(a.x+a.w-1.6,b.x+b.w-3.35)-x;
   const d=Math.min(a.z+a.d-1.6,b.z+b.d-3.35)-z;
   if(w<4 || d<4 || w*d<23) return null;
-  return {x,z,w,d,lower:a.id,upper:b.id};
+  // Reserve the existing seat and a clear aisle on one side of the void.
+  const opening={x,z,w,d,lower:a.id,upper:b.id};
+  for(const seat of upper.furniture||[]){
+    if(seat.room!==b.id || !['sofa3','sofa2','armchair'].includes(seat.k))continue;
+    const left=seat.x-seat.w/2-3.25,right=seat.x+seat.w/2+3.25;
+    const front=seat.z-seat.d/2-3.25,back=seat.z+seat.d/2+3.25;
+    const options=[
+      {x,z,w:Math.min(w,left-x),d},{x:Math.max(x,right),z,w:x+w-Math.max(x,right),d},
+      {x,z,w,d:Math.min(d,front-z)},{x,z:Math.max(z,back),w,d:z+d-Math.max(z,back)}
+    ].filter(r=>r.w>=4 && r.d>=4 && r.w*r.d>=23).sort((p,q)=>q.w*q.d-p.w*p.d);
+    if(options.length)return {...opening,...options[0],seat};
+  }
+  return opening;
 }
 export function cutPanels(rect,holes) {
   let panels=[rect];

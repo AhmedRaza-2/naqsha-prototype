@@ -1,6 +1,7 @@
 // The 3D walkthrough: walk in first person, follow a visitor in third person, take a guided tour, or look from outside.
 // Doors open and close, the stairs can be climbed, and the camera has several views. The house itself is built by
 // scene.js (buildScene); this file moves a person through it.
+import {roomArea} from './planning.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildScene, prepareRenderer, SITE_DEFAULT, STOREY, H, EYE, disposeScene } from './scene.js';
@@ -139,6 +140,53 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   const ORBIT = ['orbit', 'top', 'street', 'showcase', 'doll'];
   // Anchor room links to the plan and only reproject them on rendered frames.
   const pins = [];
+  const swapBar=document.createElement('div');
+  swapBar.className='swapBar';
+  const status=document.createElement('span'),undo=document.createElement('button');
+  status.setAttribute('role','status');
+  undo.type='button';undo.textContent='Undo';undo.hidden=true;
+  swapBar.append(status,undo);host.append(swapBar);swapBar.hidden=true;
+  const movable=r=>['bed','master','study','drawing','kitchen','store','dining','lounge'].includes(r.type);
+  const performSwap=(floor,a,b)=>{
+    const reason=hooks.swapRooms(floor,a,b);
+    if(reason){status.textContent=reason;return;}
+    status.textContent=a?'Rooms swapped':'Move undone';
+    undo.hidden=!a;
+    build(true);makePins();shadowDirty=dirty=true;
+  };
+  undo.onclick=()=>performSwap(U && state.cutaway!=='ground'?1:0);
+  function enableSwap(button,r,floor){
+    let start,other,ignore=false;
+    button.onpointerdown=e=>{
+      if(state.mode!=='top'||!e.isPrimary||e.button!==0)return;
+      ignore=false;start=[e.clientX,e.clientY];button.setPointerCapture(e.pointerId);
+    };
+    button.onpointermove=e=>{
+      if(!start)return;
+      const dx=e.clientX-start[0],dy=e.clientY-start[1];
+      if(!ignore && Math.hypot(dx,dy)<6)return;
+      ignore=true;button.style.translate=dx+'px '+dy+'px';
+      other?.button.classList.remove('dropRoom');
+      other=pins.find(p=>{
+        if(p.button.hidden||p.button===button||p.floor!==floor||!movable(p.room)||p.room.type===r.type)return false;
+        const box=p.button.getBoundingClientRect();
+        return e.clientX>=box.left-4 && e.clientX<=box.right+4 && e.clientY>=box.top-6 && e.clientY<=box.bottom+6;
+      });
+      other?.button.classList.add('dropRoom');
+      status.textContent=other?'Swap with '+other.room.name:'Drop onto another room label';
+    };
+    button.onlostpointercapture=button.onpointercancel=button.onpointerup=e=>{
+      if(!start)return;
+      const target=other;start=other=null;
+      button.style.translate='';
+      target?.button.classList.remove('dropRoom');
+      if(target && e.type==='pointerup')performSwap(floor,r,target.room);
+      else status.textContent='Drag labels to swap rooms';
+    };
+    button.addEventListener('click',e=>{if(ignore){e.stopImmediatePropagation();ignore=false;}},true);
+  }
+  function makePins(){
+  pins.splice(0).forEach(p=>p.button.remove());
   for (const [floor,plan] of [L,U].entries()) {
     if (!plan) continue;
     for (const r of plan.rooms) {
@@ -152,9 +200,12 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         if (!visit(floor,r.id)) button.textContent='No clear space';
       };
       host.appendChild(button);
-      pins.push({floor,button,anchor:new THREE.Vector3(r.x+r.w/2,floor*STOREY+4,r.z+r.d/2)});
+      if(hooks.swapRooms && movable(r))enableSwap(button,r,floor);
+      pins.push({floor,button,room:r,anchor:new THREE.Vector3(r.x+r.w/2,floor*STOREY+4,r.z+r.d/2)});
     }
   }
+  }
+  makePins();
   const point = new THREE.Vector3();
   function updatePins() {
     const floor = U && state.cutaway!=='ground' ? 1 : 0;
@@ -186,6 +237,8 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   function setMode(mode) {
     releasePad();
     state.mode = mode;
+    swapBar.hidden=mode!=='top'||!hooks.swapRooms;
+    status.textContent='Drag labels to swap rooms';
     const orb = ORBIT.includes(mode);
     orbit.enabled = orb;
     camera.near = orb ? 1.2 : 0.15; camera.far = orb ? 2000 : 900; camera.updateProjectionMatrix();       // far views need the finer depth: the floors and the slab below them flickered into each other
@@ -556,7 +609,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     state.floor = 0; state.hs = 0; state.inS = false; state.onRoofDeck = false; state.pos.set(start, EYE, 2.5); state.yaw = Math.PI; state.pitch = 0;
     setAllDoors(false);
     planning = true;
-    const stopOf = (r, lay, l) => ({ l, x: r.x + r.w / 2, z: r.z + r.d / 2, name: r.name, w: r.w, d: r.d, sqft: Math.round(r.w * r.d), point: sellingPoint(r, lay) });
+    const stopOf = (r, lay, l) => ({ l, x: r.x + r.w / 2, z: r.z + r.d / 2, name: r.name, w: r.w, d: r.d, sqft: Math.round(roomArea(r)), point: sellingPoint(r, lay) });
     const rooms = [
       ...L.rooms.filter((r) => !r.parent && !r.annex && r.type !== 'stairs' && r.type !== 'passage').map((r) => stopOf(r, L, 0)),
       ...(U ? U.rooms.filter((r) => !r.parent && !r.annex && r.type !== 'stairs' && r.type !== 'passage').map((r) => stopOf(r, U, 1)) : []),
@@ -627,7 +680,12 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
         shadowDirty = true;
         d.t += (d.target - d.t) * Math.min(1, dt * 7);
         if (Math.abs(d.t - d.target) < 0.004) d.t = d.target;
-        if (d.kind === 'swing') d.pivot.rotation.y = d.open * d.t; else d.slide.position[d.axis] = d.travel * d.t;
+        if (d.kind === 'swing') d.pivot.rotation.y = d.open * d.t;
+        else if(d.pocket){
+          const offset=d.travel*(0.5+d.t);
+          d.slide.children[0].position.z=-offset;
+          d.slide.children[1].position.z=offset;
+        } else d.slide.position[d.axis] = d.travel * d.t;
       }
     }
     const prevX = state.pos.x, prevZ = state.pos.z;
@@ -779,7 +837,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
       stopInput();
       if (pad) pad.onpointerdown = pad.onpointermove = pad.onlostpointercapture = pad.onpointercancel = pad.onpointerup = null;
       window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('pointerup', onUp);
-      pins.forEach(p=>p.button.remove());
+      swapBar.remove();pins.forEach(p=>p.button.remove());
       amb.dispose(); orbit.dispose(); disposeScene(scene); renderer.dispose(); renderer.domElement.remove();
     },
   };

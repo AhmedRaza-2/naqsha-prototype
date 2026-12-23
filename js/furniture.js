@@ -90,7 +90,7 @@ function furnishRoom(room, L, ops) {
     (kind === 'window' ? windows : doors).push({ ...z, o, c, at, w, into, core });
   };
   for (const op of ops) addZone(op.o, op.c, op.at, op.w, op.kind);
-  const att = room.att;
+  const att = room.att?.separate ? null : room.att;
   if (att) {                                                     // a bedroom's own washroom takes a corner; its door needs room to swing
     blockers.push({ x0: att.x - 0.1, x1: att.x + att.w + 0.1, z0: att.z - 0.1, z1: att.z + att.d + 0.1 });
     const bd = ops.find((o) => o.kind === 'door' && o.room === att.id);
@@ -236,6 +236,11 @@ function furnishRoom(room, L, ops) {
   else if (t === 'study') study();
   else if (t === 'store') { for (let i = 0; i < 3; i++) onWall('bookcase', { cat: 'bookcase', w: 3, d: 1.2, h: 6.5, walls: ['N', 'S', 'E', 'W'], score: (s) => -nearDoor(s.cx, s.cz) * 0.1 }); }
   else if (t === 'servant') { onWall('bedSingle', { center: 0.2, score: (s) => nearDoor(s.cx, s.cz) }); onWall('wardrobeSmall', { clear: 2 }); }
+  else if(t==='dress' && room.suite){
+    const entry=doors[0],fx=entry?.c<centre.x?-1:1;
+    const x=fx<0?inner.x1-0.8:inner.x0+0.8;
+    commit('wardrobe',x,centre.z,fx,0,{w:Math.min(6,room.d-1),d:1.6});
+  }
   else if (t === 'dress') { for (let i = 0; i < 3; i++) onWall('wardrobe', { clear: 2.2 }); }
   else if (t === 'prayer') { at('mat', centre.x, centre.z, 0, 1, { cat: 'mat', soft: true, deco: true }); onWall('bookcase', { cat: 'bookcase', w: 2, d: 1, h: 4 }); }
 
@@ -504,6 +509,18 @@ function furnishRoom(room, L, ops) {
   }
 
   function bath() {
+    // Compact wet room. Keep the near side free from the side door to the shower.
+    if(room.w>=3.5 && room.w<=4.5 && room.d>=5 && room.d<=7 && doors[0]?.o==='v'){
+      const sign=doors[0].c<centre.x?-1:1;
+      const farX=sign<0?inner.x1:inner.x0;
+      const wc=commit('toilet',farX+sign*0.75,inner.z0+1.1,0,1);
+      const sink=wc && commit('basin',farX+sign*0.75,inner.z1-0.55,0,-1,{w:1.45,d:1.1});
+      if(sink){
+        behind(sink,'mirror',{y:4.2,w:1.4});
+        return;
+      }
+      if(wc){items.pop();nth.toilet--;}
+    }
     const doorP = doorPts[0] || { x: centre.x, z: centre.z };
     const far = (x, z) => Math.hypot(x - doorP.x, z - doorP.z);
     // the seat: back to a wall, not on the wall straight across from the door (it would face whoever opens it), not under a window

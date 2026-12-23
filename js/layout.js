@@ -118,6 +118,12 @@ export function finalize(L) {
     links.push([r.id, h.id]);
   }
   for (const r of [...mains].sort((a, b) => (b.type === 'stairs') - (a.type === 'stairs'))) {   // the stairs first: their one door is then known to the rooms after
+    if(r.suite){
+      const s=shared(r,byId(r.suite));
+      openings.push({room:r.id,to:r.suite,kind:'opening',o:s.o,c:s.c,at:(s.lo+s.hi)/2,w:3,sill:0,top:7});
+      links.push([r.id,r.suite]);
+      continue;
+    }
     if (r.type === 'lounge' || r.annex) continue;
     const prefs = r.type === 'bed'
       ? ['passage','lobby','lounge','dining','drawing']
@@ -217,7 +223,7 @@ export function finalize(L) {
     }
     let best;
     for(const r of mains) {
-      if (reachable.has(r.id) || r.annex || r.type==='stairs') continue;
+      if (reachable.has(r.id) || r.suite || r.annex || r.type==='stairs') continue;
       for(const q of mains) {
         if(!reachable.has(q.id) || !publicRooms.includes(q.type)) continue;
         const s=shared(r,q);
@@ -240,7 +246,7 @@ export function finalize(L) {
     const p = byId(b.parent);
     const right = b.x > p.x;
     const pl = place(`${b.id}|${p.id}`, b.z, b.z + b.d, 2.5);
-    openings.push({ o: 'v', c: right ? b.x : b.x + b.w, at: pl.at, span: [b.z, b.z + b.d], key: pl.key, w: 2.5, kind: 'door', sill: 0, top: 7, room: b.id, to: p.id });
+    openings.push({ o: 'v', c: right ? b.x : b.x + b.w, at: pl.at, span: [b.z, b.z + b.d], pocket:b.w<=4.5 && Math.min(pl.at-b.z,b.z+b.d-pl.at)>=2.5, key: pl.key, w: 2.5, kind: 'door', sill: 0, top: 7, room: b.id, to: p.id });
     links.push([b.id, p.id]);
   }
 

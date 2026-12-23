@@ -334,3 +334,69 @@ test('5 and 10 marla paired plans fit double beds and an optional roof bedroom',
     }
   }
 });
+
+test('gallery keeps the upper sofa only when the opening leaves an aisle',()=>{
+  for(const w of [25,35]){
+    const g=unitGrounds({w,d:w===25?45:65},{unit:'family',beds:1,baths:2,cars:1})[0];
+    const upper=unitUppers(g,3)[0],voidBox=applyExtra(g,upper,'atrium');
+    const {x,z,w:width,d,seat}=voidBox;
+    assert.ok(seat && upper.furniture.includes(seat));
+    assert.ok(Math.max(x-seat.x-seat.w/2,seat.x-seat.w/2-x-width,
+      z-seat.z-seat.d/2,seat.z-seat.d/2-z-d)>=3.24);
+    assert.ok(width*d>=23);
+  }
+});
+
+import {roomArea} from '../js/planning.js';
+test('paired homes reserve usable master space and keep compact baths furnished',async()=>{
+  for(const [w,d,minimum,hall] of [[25,45,126,0],[30,50,208,81],[35,65,212,61]]){
+    for(const [unit,beds,upBeds] of [['family',1,3],['portions',2,2],['family',2,2]]){
+      const plans=await modelLayouts({w,d},{storeys:2,unit,beds,upBeds,baths:beds+1,cars:1,fullWidth:w===30});
+      assert.ok(plans.length>=2);
+      for(const g of plans){
+        const [u]=await upperLayouts(g,{beds:upBeds});
+        for(const l of [g,u]){
+          const master=l.rooms.find(r=>r.id==='bed1');
+          assert.ok(roomArea(master)>=minimum);
+          assert.match(planSVG(l),/sq ft net/);
+          const halls=l.rooms.filter(r=>['lobby','passage'].includes(r.type));
+          assert.ok(halls.reduce((n,r)=>n+r.w*r.d,0)<=hall);
+          for(const bath of l.rooms.filter(r=>r.parent)){
+            const pieces=l.furniture.filter(f=>f.room===bath.id);
+            for(const k of ['toilet','basin'])assert.ok(pieces.some(f=>f.k===k));
+            const entry=l.openings.find(o=>o.kind==='door' && o.room===bath.id && o.to===bath.parent);
+            assert.ok(entry);
+            if(bath.w<=4.5) assert.ok(entry.pocket);
+          }
+        }
+      }
+    }
+  }
+  assert.equal(roomArea({x:0,z:0,w:12,d:12,att:{x:12,z:0,w:4,d:6}}),144);
+});
+
+test('preset duplex bedrooms have clear rectangles and private, adjacent baths',async()=>{
+  for(const [w,d,fullWidth] of [[25,45,false],[30,50,true],[30,50,false],[35,65,false]]){
+    for(const [unit,beds,upBeds] of [['family',1,3],['portions',2,2],['family',2,2]]){
+      const gs=await modelLayouts({w,d},{storeys:2,unit,beds,upBeds,baths:beds+1,cars:1,fullWidth});
+      assert.equal(gs.length,3,w+' '+unit+' '+beds);
+      for(const g of gs){
+        const us=await upperLayouts(g,{beds:upBeds});
+        assert.ok(us.length);
+        for(const l of [g,...us]){
+          assert.equal(l.rooms.filter(r=>r.type==='passage').length,0);
+          assert.equal(l.review.missed.length+l.review.through.length,0);
+          for(const r of l.rooms.filter(r=>r.type==='bed')){
+            const b=r.att;
+            assert.ok(b?.separate,JSON.stringify([w,l.id,r]));
+            assert.equal(roomArea(r),r.w*r.d);
+            const door=l.openings.find(o=>o.kind==='door' && o.room===b.id && o.to===r.id);
+            assert.ok(door && [r.x,r.x+r.w].includes(door.c));
+            assert.ok(door.at-door.w/2>=r.z && door.at+door.w/2<=r.z+r.d);
+            assert.ok(l.furniture.some(f=>f.room===r.id && ['bedKing','bedQueen'].includes(f.k)),w+' '+l.id+' '+r.id);
+          }
+        }
+      }
+    }
+  }
+});

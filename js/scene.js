@@ -624,6 +624,26 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         slide.position[door.axis] = 0;
         doorList.push(door);
         curColl.push(door.col);
+      } else if(p.kind==='door' && p.pocket && o==='v'){
+        // Two half-width leaves run into the adjacent wall on either side.
+        along(o0-fw,o1+fw,p.top-0.03,p.top+fw,0.3,mFrame);
+        const slide=new THREE.Group();
+        slide.position.set(c,0,p.at);
+        walls.add(slide);
+        for(const sign of [-1,1]){
+          const panel=new THREE.Mesh(new THREE.BoxGeometry(0.12,p.top-0.08,p.w/2-0.02),mDoor);
+          panel.position.set(0,p.top/2,sign*p.w/4);
+          const pull=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.64,0.055),champagne);
+          pull.position.z=-sign*(p.w/4-0.14);
+          panel.add(pull);
+          slide.add(panel);
+        }
+        const col={x0:c-0.2,x1:c+0.2,z0:o0,z1:o1,k:'door'};
+        const door={kind:'slide',pocket:true,slide,travel:p.w/2,t:0,target:0,open:1,upper,dy,name:p.room,x:c,z:p.at,col};
+        col.door=door;
+        slide.traverse(q=>{q.userData.door=door;});
+        doorList.push(door);
+        curColl.push(col);
       } else if (p.kind === 'door') {
         along(o0 - fw, o1 + fw, p.top - 0.03, p.top + fw, 0.3, mFrame);
         along(o0 - fw, o0 + 0.03, 0, p.top, 0.3, mFrame);
@@ -770,7 +790,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       }
     });
     // a ceiling under every slab (the roof's underside), so rooms look finished from inside
-    for (const r of L.rooms) if (!r.parent) {
+    for (const r of L.rooms) if (!r.parent || r.separate) {
       if((outdoor || linked && !upper) && r.type==='stairs') continue;
       const cut=!upper && atrium?.lower===r.id;
       const recessed=furniture && !cut && ['lounge','drawing','dining','bed'].includes(r.type) && Math.min(r.w,r.d)>8;
@@ -795,6 +815,19 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
 
     // Attached bathrooms already share the bedroom slab.
     if(furniture) for(const r of L.rooms.filter(r=>r.type.endsWith('bath') && (r.parent || r.w<=5 || r.d<=5))) {
+      // Compact attached baths use a wall shower and flush drain, leaving
+      // the shared standing area open instead of adding a glass cubicle.
+      const fixtures=L.furniture.filter(f=>f.room===r.id);
+      const basin=fixtures.find(f=>f.k==='basin');
+      if(r.type==='bath' && basin && !fixtures.some(f=>f.k==='shower') &&
+         r.w>=3.5 && r.w<=4.5 && r.d>=5 && r.d<=8 && !fixtures.some(f=>f.k==='bathtub')){
+        const x=r.x+(basin.x>r.x+r.w/2?0.95:r.w-0.95),z=r.z+r.d-0.37;
+        box(walls,x-0.035,x+0.035,3.25,7.25,z-0.09,z,champagne,false);
+        box(walls,x-0.035,x+0.035,7.19,7.26,z-1,z,champagne,false);
+        box(walls,x-0.38,x+0.38,7.12,7.19,z-1.38,z-0.62,mFrame,false);
+        box(walls,x-0.25,x+0.25,3.23,3.37,z-0.16,z,champagne,false);
+        box(walls,x-0.2,x+0.2,0.065,0.08,z-0.68,z-0.28,mFrame,false);
+      }
       for(const frac of [0.3,0.7]){
         const dl=new THREE.Mesh(new THREE.CircleGeometry(0.21,12),mDownlight);
         dl.rotation.x=Math.PI/2;
@@ -805,7 +838,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     let pieces = L.furniture || furnish(L);
     if(atrium) {
       const {x,z,w,d}=atrium;
-      pieces=pieces.filter(i=>upper?i.room!==atrium.upper:i.room!==atrium.lower || !['fan','pendant'].includes(i.k));
+      pieces=pieces.filter(i=>upper?i.room!==atrium.upper || i===atrium.seat:i.room!==atrium.lower || !['fan','pendant'].includes(i.k));
       if(upper) {
         curColl.push({x0:x-0.08,x1:x+w+0.08,z0:z-0.08,z1:z+d+0.08,k:'gallery'});
         for(const [lo,hi,m] of [[0,0.18,mFrame],[0.18,3.4,mGlass],[3.4,3.54,champagne]]) {
@@ -938,7 +971,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   if (!U) { roofOf(B, H, roofG, 2.6, null, true); curColl = colliders; }
   else {
     curColl = colliders;
-    roofOf(B, H, midG, 3, stairsRoom, false, U.rooms.filter((r) => !r.parent));
+    roofOf(B, H, midG, 3, stairsRoom, false, U.rooms.filter((r) => !r.parent || r.separate));
     if (U.B.z < B.z - 0.5) {                                          // a first floor that stands over the car porch too: its floor slab reaches forward over the porch
       const sx0 = Math.min(U.B.x, B.x), sx1 = Math.max(U.B.x + U.B.w, B.x + B.w);
       box(midG, sx0, sx1, H, H + SLAB, U.B.z, B.z + 0.2, mConcrete, false);
@@ -987,7 +1020,8 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         block(a,b,c,d,y-0.16,0.16,timber);
         block(a+0.09,b-0.09,c+0.09,d-0.09,y-0.24,0.08,steel);
       };
-      for(let i=0;i<4;i++) step(i*0.875,(i+1)*0.875,0,3.4,(i+1)*rise);
+      const entryTread=3.5/3;
+      for(let i=0;i<3;i++) step(i*entryTread,(i+1)*entryTread,0,3.4,(i+1)*rise);
       step(3.5,wid,0,3.4,4*rise);
       for(let i=0;i<14;i++) {
         const u=3.4+i*tr;
@@ -995,6 +1029,13 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         block(3.52,3.61,u,u+0.08,(5+i)*rise,3,steel);
       }
       step(0,wid,len-3.2,len,STOREY);
+      // Stepped drawers and doors facing the open side of the long run.
+      for(let i=2;i<14;i+=2){
+        const a=3.4+i*tr,b=a+2*tr-0.04,h=Math.min(7,(5+i)*rise-0.32);
+        block(3.59,wid-0.12,a,b,0.05,h-0.05,steel);
+        block(3.5,3.59,a+0.02,b-0.02,0.18,h-0.22,timber);
+        block(3.44,3.5,a+0.18,a+0.23,Math.min(3,h-1),0.68,steel);
+      }
       const rail=(x0,u0,y0,x1,u1,y1)=>{
         const a=new THREE.Vector3(sr.x+x0,y0,z(u0)),b=new THREE.Vector3(sr.x+x1,y1,z(u1));
         const v=b.clone().sub(a);
@@ -1005,11 +1046,11 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       };
       for(const h of [1,2,3]){
         rail(3.56,3.4,5*rise+h,3.56,len-3.2,STOREY+h);
-        rail(0,3.38,rise+h,3.56,3.38,5*rise+h);
+        rail(0,3.38,rise+h,3.56,3.38,4*rise+h);
         rail(0,len-3.2,STOREY+h,3.56,len-3.2,STOREY+h);
       }
       for(const x of [0.1,1.75,3.5]){
-        block(x,x+0.07,3.33,3.4,rise*(1+x/0.875),3,steel);
+        block(x,x+0.07,3.33,3.4,rise*(1+x/entryTread),3,steel);
         block(x,x+0.07,len-3.28,len-3.2,STOREY,3,steel);
       }
       const barrier=(x0,x1,a,b)=>({x0:sr.x+x0,x1:sr.x+x1,z0:Math.min(z(a),z(b)),z1:Math.max(z(a),z(b)),k:'rail'});
@@ -1022,7 +1063,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       }
       const hxz=(x,p)=>{
         const u=(p-start)*dir;
-        if(u<3.4) return Math.max(1,Math.min(4,1+Math.floor((x-sr.x)/0.875)))*rise;
+        if(u<3.4) return Math.max(1,Math.min(4,1+Math.floor((x-sr.x)/entryTread)))*rise;
         return u>=len-3.2?STOREY:Math.min(18,5+Math.floor((u-3.4)/tr))*rise;
       };
       const outside=d=>d.o==='h'?{x:d.at,z:d.c+(d.c>sr.z+len/2?1.8:-1.8)}:{x:d.c-1.8,z:d.at};
@@ -1044,19 +1085,14 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const steel=mat('#292b2b',{roughness:0.34,metalness:0.57});
       const tread=texMat('oak',{color:'#c69364',roughness:0.38},3);
       for (let i = 0; i < n; i++) {
-        if(outdoor) {
-          for(const [a,v,y] of [[u0+i*tr,0,(i+1)*stepH],[len-ld-(i+1)*tr,wid-wf,half+(i+1)*stepH]]) {
+        for(const [a,v,y] of [[u0+i*tr,0,(i+1)*stepH],[len-ld-(i+1)*tr,wid-wf,half+(i+1)*stepH]]) {
             bx(a-0.03,a+tr+0.03,v+0.03,v+wf-0.03,y-0.14,y,tread);
             bx(a,a+tr,v+0.1,v+wf-0.1,y-0.21,y-0.14,steel);
           }
-          continue;
-        }
-        bx(u0 + i * tr, u0 + (i + 1) * tr, 0.05, wf, 0, (i + 1) * stepH, mStep);                              // the way up, on the low side
-        bx(len - ld - (i + 1) * tr, len - ld - i * tr, wid - wf, wid - 0.05, 0, half + (i + 1) * stepH, mStep);   // the way on, back over it on the other side
       }
       bx(len - ld, len, 0.05, wid - 0.05, half - 0.5, half, mStep);                                         // the half landing
       bx(0, u0, 0.05, wid - 0.05, STOREY - 0.5, STOREY, mStep);                                              // the floor at the doors' end, over the foot of the stair
-      const wl = outdoor ? [u0,len-ld] : bx(u0, len - ld, wf, wid - wf, 0, STOREY, mInt);                                          // the wall between the flights
+      const wl = dir>0 ? [u0,len-ld] : [ld,len-u0];
       const dv = alongX ? { x0: sr.x + wl[0], x1: sr.x + wl[1], z0: sr.z + wf, z1: sr.z + wid - wf } : { x0: sr.x + wf, x1: sr.x + wid - wf, z0: sr.z + wl[0], z1: sr.z + wl[1] };
       colliders.push({ ...dv, k: 'rail' }); upperColliders.push({ ...dv, k: 'rail' });
       // a handrail along each flight's outer wall
@@ -1085,6 +1121,43 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         const mid = at2((uA + uB) / 2, (yA + yB) / 2, (va + vb) / 2);
         mesh.position.copy(mid.add(new THREE.Vector3(0, -T * 0.55, 0))); mesh.castShadow = true; mesh.receiveShadow = true; stairsG.add(mesh);
       };
+      // Thin posts follow each flight independently, leaving the centre open.
+      const centreGuard=base=>{
+        for(const side of [0,1]){
+          const v=side?wid-wf+0.045:wf-0.045;
+          for(let i=0;i<n;i++){
+            const a=u0+i*tr,y=base+(side?2*n-i:i+1)*stepH;
+            bx(a,a+0.065,v-0.035,v+0.035,y-0.12,y+3,steel);
+          }
+          const point=(u,y)=>{
+            const p=dir>0?u:len-u;
+            return new THREE.Vector3(sr.x+(alongX?p:v),y,sr.z+(alongX?v:p));
+          };
+          const start=point(u0,base+(side?STOREY:stepH)+3);
+          const end=point(len-ld,base+half+(side?0:stepH)+3);
+          const delta=end.clone().sub(start);
+          const bar=new THREE.Mesh(new THREE.BoxGeometry(delta.length(),0.14,0.15),tread);
+          bar.position.lerpVectors(start,end,0.5);
+          bar.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),delta.normalize());
+          stairsG.add(bar);
+        }
+      };
+      if(!outdoor){
+        centreGuard(0);
+        // Cabinet stays behind the foot landing, under the high return.
+        const a=u0+0.12,b=a+1.65;
+        bx(a,b,wid-wf+0.09,wid-0.08,0.04,5.8,steel);
+        for(let j=0;j<2;j++){
+          const v=wid-wf+0.11+j*(wf-0.22)/2;
+          bx(a-0.09,a,v,v+(wf-0.22)/2-0.035,0.17,5.74,tread);
+          const grip=wid-wf/2+(j?0.1:-0.15);
+          bx(a-0.12,a-0.09,grip,grip+0.05,2.3,3.25,steel);
+        }
+        const [p,q]=dir>0?[a-0.12,b]:[len-b,len-a+0.12];
+        colliders.push({k:'storage',...(alongX?
+          {x0:sr.x+p,x1:sr.x+q,z0:sr.z+wid-wf,z1:sr.z+wid}:
+          {x0:sr.x+wid-wf,x1:sr.x+wid,z0:sr.z+p,z1:sr.z+q})});
+      }
       if(outdoor) {
         // Two open flights. Keep the terrace side clear across the top landing.
         const beam=(a,b,w,m)=>{
@@ -1148,7 +1221,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         }
         bx(len - ld, len, 0.05, wid - 0.05, Y + half - 0.5, Y + half, mStep);
         bx(0, u0, 0.05, wid - 0.05, 2 * STOREY - 0.5, 2 * STOREY, mStep);                                  // the floor of the stair-head room
-        bx(u0, len - ld, wf, wid - wf, STOREY, 2 * STOREY, mInt);                                           // the wall between the flights, up to the roof
+        centreGuard(STOREY);
         rail(0.28, Y, Y + half, u0, len - ld); rail(wid - 0.28, 2 * STOREY, Y + half, u0, len - ld);
         soffit(u0, len - ld, Y - 0.05, Y + half - 0.05, 0.05, wf);                                          // the way up
         soffit(len - ld, u0, Y + half - 0.05, 2 * STOREY - 0.05, wid - wf, wid - 0.05);                      // and the way back over it

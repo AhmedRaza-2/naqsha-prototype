@@ -14,7 +14,7 @@ import { createMusic } from './music.js';
 import { modelLayouts, upperLayouts, planToLayout, knowsStoreys, boxAndStairs, terraceArea, FAMILY } from './modelplans.js';
 import { check, score, serialize } from './bands.js';
 import { check as treeCheck, serialize as treeSerialize } from './tree.js';
-import { mountEditor } from './editor.js';
+import { mountEditor, swapLeaves, leafAt } from './editor.js';
 import { onModelState, preloadModel } from './model.js';
 import { pickColor, closeWheel } from './colorwheel.js';
 import { UNITS, getUnit, setUnit, fromFt, toFt, num, fmtLen, fmtArea, localize } from './units.js';
@@ -816,7 +816,7 @@ async function generate(regen, btnId) {
 function readPrefs() {
   const sbv = (id) => { if(id==='psbs' && $('sideField').hidden) return undefined; const v = $(id).value.trim(); return v === '' ? undefined : Math.max(0, toFt(+v)); };
   const setbacks = Object.fromEntries(Object.entries({ front: sbv('psbf'), rear: sbv('psbb'), side: sbv('psbs') }).filter(([, v]) => Number.isFinite(v)));
-  const extra=$('extraSpace').value==='auto' && floors()===2 && $('unitMode').value==='family' && +$('pw').value>=35
+  const extra=$('extraSpace').value==='auto' && floors()===2 && $('unitMode').value==='family' && (+$('pw').value>=35 || (+$('pw').value===25 && +$('pd').value===45 && +$('pb').value===1))
     ?'atrium':$('extraSpace').value;
   const keepUtility=extra==='store'||(extra==='auto' && +$('pw').value*+$('pd').value>=2200);
   const omit = [...new Set([...document.querySelectorAll('input[name=omit]:checked')].map((c) => c.value).concat(keepUtility?[]:['store', 'study']))];
@@ -1514,7 +1514,7 @@ const VIEW_HINT = {
   tour: 'A guided tour through every room. Press Stop tour (or pick another view) to take over.',
   doll: 'The whole home with the roof off. Drag to turn it, scroll to zoom in on what the pointer is on, right-drag to pan.',
   rise: 'The whole home, from above.',
-  top: 'Looking straight down. Scroll to zoom, right-drag to pan.',
+  top: 'Drag one room label onto another to swap. Tap to visit.',
   street: 'The street view. Drag to look around the house.',
   showcase: 'The house turns slowly. Drag to take over.',
 };
@@ -1540,7 +1540,41 @@ function openViewer({ createViewer, timeName }, preview = false, upper = S.up) {
     $('tcpoint').textContent = info.point;
     $('tourcard').style.animation = 'none'; void $('tourcard').offsetWidth; $('tourcard').style.animation = '';
   };
+  const moves=[];
+  function swapRooms(floor,a,b){
+    const current=floor?upper:S.sel;
+    const undo=!a;
+    const last=moves.at(-1);
+    if(undo && last?.current!==current) return 'No move on this floor to undo';
+    const idx=S.layouts.indexOf(S.sel);
+    let next;
+    if(undo) next=moves.pop().before;
+    else {
+      const i=a.rectIndex,j=b.rectIndex;
+      if(leafAt(current.plan,i)?.t!==a.type || leafAt(current.plan,j)?.t!==b.type)
+        return 'Use Edit plan for this room';
+      const plan=swapLeaves(current.plan,i,j);
+      if(!plan) return 'These rooms cannot swap';
+      next=relayout(plan,idx);
+      const errors=l=>l.checks.filter(c=>c.level==='err');
+      const doubles=l=>l.furniture.filter(f=>/^bed(Queen|King)$/.test(f.k)).length;
+      if(next.review.missed.length || next.review.through.length || next.review.invalidBath || next.review.cramped ||
+         errors(next).some(c=>!errors(current).some(old=>old.title===c.title)) ||
+         doubles(next)<doubles(current) || upKeyOf(current)!==upKeyOf(next) ||
+         next.rooms.some(r=>!r.parent && !r.annex && !next.openings.some(o=>o.kind==='door' && (o.room===r.id||o.to===r.id)) && !['lounge','dining','kitchen','stairs'].includes(r.type)))
+        return 'Try another room. Check access and bed space.';
+      moves.push({current,before:{...current}});
+    }
+    const {id,label,family}=current;
+    Object.assign(current,next,{id,label,family});
+    if(upper) applyExtra(S.sel,upper,S.prefs.extra);
+    if(floor){upEditor?.destroy();upEditor=null;upIdx=-1;upEditState.delete(id);}
+    else {editor?.destroy();editor=null;editIdx=-1;editState.delete(id);}
+    if($('layouts').children[idx]) $('layouts').children[idx].innerHTML=layoutCard(S.sel);
+    return null;
+  }
   S.viewer = createViewer($('vhost'), S.sel, style, {
+    swapRooms:preview?null:swapRooms,
     onRoom: (n) => ($('hudroom').textContent = n),
     onCars: (c) => { carNote = c && c.want > c.inside + c.outside ? `Only ${c.inside + c.outside} of ${c.want} cars could be parked.` : c && c.outside ? `${c.inside} car${c.inside === 1 ? '' : 's'} inside the plot, ${c.outside} on the street outside the gate.` : ''; $('hudhint').textContent = (carNote ? carNote + ' ' : '') + (VIEW_HINT[S.viewer ? S.viewer.mode : 'walk'] || ''); },
     onFloor: (f) => ($('vfloor').textContent = f ? 'Go downstairs' : 'Go upstairs'),
@@ -1671,7 +1705,7 @@ $('to4').onclick = async () => {
   $('designError').textContent = '';
   try {
     const api = await load3D();
-    if (!$('s3').hidden) openViewer(api);
+    if (!$('s3').hidden && !S.viewer) openViewer(api);
   } catch (error) {
     console.warn(error);
     S.viewer?.dispose();

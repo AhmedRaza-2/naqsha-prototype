@@ -1,3 +1,13 @@
+// Only the overlap counts. A separate bathroom beside a room takes none of its area.
+export function roomArea(r){
+  const b=r.att;
+  if(!b)return r.w*r.d;
+  if(b.x==null || b.z==null)return r.w*r.d-b.w*b.d;
+  const width=Math.max(0,Math.min(r.x+r.w,b.x+b.w)-Math.max(r.x,b.x));
+  const depth=Math.max(0,Math.min(r.z+r.d,b.z+b.d)-Math.max(r.z,b.z));
+  return r.w*r.d-width*depth;
+}
+
 // Evaluate the door graph produced by finalize, including edits and merged rooms.
 // The terrace and outside are destinations, never shortcuts between two doors.
 export function reviewPlan(L) {
@@ -55,7 +65,7 @@ export function reviewPlan(L) {
   const beds=roomsOf('bed');
   const invalidBath=rooms.some(r=>r.parent && !['bed','drawing'].includes(byId.get(r.parent)?.type)) ||
     beds.some(r=>r.att && r.att.w*r.att.d>r.w*r.d*0.265);
-  const net=beds.map(r=>r.w*r.d-(r.att?r.att.w*r.att.d:0));
+  const net=beds.map(roomArea);
   const cramped=net.some(area=>area<85) || beds.some(r=>Math.min(r.w,r.d)<8);
   if(cramped) rank-=100;
   if(beds.length) {

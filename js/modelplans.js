@@ -140,6 +140,7 @@ export function planToLayout(item, index, preview = false) {
     id: `${upper ? 'U' : 'M'}${letter}`, label: upper ? `First floor ${letter}` : `Layout ${letter}`, tag: upper ? 'First floor' : 'Naqsha model', source: 'model', text: item.text,
     plot: { w: W, d: D }, rule: plan.rule ? { ...ruleFor(W, D), ...plan.rule } : ruleFor(W, D), hidden: T ? T.walls : [], B, rooms, open, doorsOut, beds: plan.beds, narrow: B.w < 26, plan, rects, upper,
   };
+  if(plan.unit) rectangularSuites(L);
   finalize(L);                                                  // doors, windows and links for the 2D plan and the 3D walkthrough
   // the planner's own checker does not know light wells; show the checker the model was trained against instead
   L.checks = item.checks.map((c) => ({ level: c.level === 'ok' ? 'ok' : 'warn', title: TITLE[c.name] || c.name, detail: c.level === 'ok' ? OK_TEXT[c.name] || '' : `Not met${c.detail ? `: ${c.detail}` : ''}.` }));
@@ -173,7 +174,7 @@ export function familiesFor(plot, beds) {
   if (marla <= 6) return ['compact'];
   const side = marla <= 14 ? 3 : 5, Bw = plot.w - 2 * side;
   const fams = ['rows'];
-  if (Bw >= 18 && Bw <= 29 && beds === 2) fams.push('corridor');
+  // Side corridors remain available by explicit request.
   if (Bw >= 29 && beds >= 2 && beds <= 5) fams.push('wing');
   return fams;
 }
@@ -299,6 +300,9 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   } else if(preferOutside && items.length) {
     sepNote='No independent stair entrance fit this draft. These plans use internal stairs.';
   }
+  // Prefer circulation via the lounge when both drafts meet the same brief.
+  const circulation=it=>it.rects.reduce((sum,r)=>sum+(['passage','lobby'].includes(r.t)?r.w*r.d:0),0);
+  for(const it of items) it.fit-=circulation(it)/4;
   items.sort((a,b)=>b.score-a.score || b.fit-a.fit);
   // Keep distinct circulation schemes before minor dimensional variations.
   items.sort((a,b)=>Number(!!b.variant)-Number(!!a.variant));
@@ -716,6 +720,38 @@ export function offerGroundOptions(plot,request,preferOutside,family,omit,allowT
   }
 }
 
+// Resolve suite envelopes before door routing. Adjacent rooms share plumbing,
+// but each bathroom has exactly one private entrance. Tree cuts stay editable.
+function rectangularSuites(L){
+  const beds=L.rooms.filter(r=>r.type==='bed' && r.att && !r.annex).sort((a,b)=>a.x-b.x);
+  for(const left of beds){
+    if(left.att.separate)continue;
+    const right=beds.find(r=>r!==left && !r.att.separate && r.x===left.x+left.w &&
+      r.z===left.z && r.d===left.d);
+    if(!right || left.w+right.w<24 || left.d<11)continue;
+    const width=left.w+right.w, wet=width>=28?4.5:4;
+    const split=width===30?14:width===29?13.75:(width-wet)/2+(width===24 && L.upper && L.plan.up?.x===0?-0.5:0.5);
+    left.w=split;
+    right.x=left.x+split+wet;
+    right.w=width-wet-split;
+    for(const [i,r] of [left,right].entries()){
+      Object.assign(r.att,{x:left.x+split,z:left.z+i*left.d/2,w:wet,d:left.d/2,separate:true});
+    }
+  }
+  for(const r of beds){
+    const b=r.att;
+    if(b.separate || r.w<12 || r.d<11)continue;
+    const wet=r.w>=16?4.5:r.w<13?3.5:4;
+    const onLeft=b.x===r.x;
+    b.x=onLeft?r.x:r.x+r.w-wet;
+    b.w=wet;b.d=Math.min(7,r.d-5);b.z=r.z+r.d-b.d;b.separate=true;
+    r.w-=wet;
+    if(onLeft)r.x+=wet;
+    L.rooms.push({id:'dress_'+r.id,type:'dress',name:'Dressing',suite:r.id,
+      x:b.x,z:r.z,w:wet,d:r.d-b.d});
+  }
+}
+
 // A shared structural grid for a family duplex or two self-contained portions.
 const rm=(t,bath)=>({k:'room',t,...(bath?{bath}:{})});
 const row=(sizes,...kids)=>({k:'V',sizes,kids});
@@ -725,6 +761,9 @@ function floorDraft(plan,index,tag) {
   const l=planToLayout({plan,checks,text:serialize(plan),score:score(checks)},index);
   l.tag=tag;
   return l;
+}
+function plumbingRects(layout){
+  return layout.rooms.filter(r=>r.parent).map(r=>({t:'bath',x:r.x,y:r.z,w:r.w,d:r.d}));
 }
 function feasible(l){
   return !l.review.missed.length && !l.review.invalidBath && !l.review.through.length && !l.review.cramped &&
@@ -748,7 +787,25 @@ export function unitGrounds(plot,prefs){
       plans.push([study,'Porch kitchen · quiet rear study']);
     }
     return plans.map(([plan,tag],i)=>{
-      for(const band of plan.tree.kids) for(const node of band.kids||[]){
+      // Keep the porch and stair fixed. Rebalance the living and sleeping bands
+      // together so the second bedroom retains space for a double bed.
+      const grid=plan.tree, rear=grid.kids[3];
+      const gain=(prefs.beds===2 && i===1?12:13.5)-grid.sizes[3];
+      grid.sizes[2]-=gain;
+      grid.sizes[3]+=gain;
+      rear.sizes[0]=prefs.beds===2?(i===1?12.5:13):i===2?14:16;
+      if(plan.splitSuite){
+        // Keep the two bedrooms together. Put the kitchen beside the porch
+        // and the drawing room on the opposite side of the family lounge.
+        grid.sizes=[5,12.5,11.5,12];
+        grid.kids[1].sizes=[5.5,6.5];
+        grid.kids[1].kids[1]=rm('kitchen');
+        grid.kids[2]=row([15.4],rm('lounge'),rm('drawing'));
+        rear.kids[1]=rm('bed',[4,6,'L']);
+        tag='Porch kitchen · corner stair';
+        delete plan.splitSuite;
+      }
+      for(const band of grid.kids) for(const node of band.kids||[]){
         if(node.bath) node.bath=[4,6,node.bath[2]];
       }
       return floorDraft({...plan,roofBed:!!prefs.roofBed,unit:prefs.unit,scheme:i,sepStairs:prefs.unit==='portions',
@@ -757,15 +814,16 @@ export function unitGrounds(plot,prefs){
   }
   if(![30,35].includes(w) || d<(w===30?50:60) || d>70 || ![1,2].includes(prefs.beds)) return [];
   const front=w===30?12.5:17.5, back=w===30?4:5;
-  const flight=w===30?13:13.5, rear=w===30 && prefs.beds===1?11.5:w===30?12:15;
+  const flight=w===30?13:13.5, rear=w===30 && prefs.beds===1?11.5:w===30?12:d>=65?15.5:15;
   const middle=d-front-back-flight-rear;
   const sep=prefs.unit==='portions';
   return [0,1,2].map(i=>{
     const drawing=rm('drawing',prefs.baths>prefs.beds?[3.5,5,'L']:null);
     const master=rm('master',[5,7,'R']);
     const kitchen=rm('kitchen'), stair=rm('stairs'), entry=rm('lobby');
-    const top=i===1?row([width-12,7],drawing,stair,entry)
-      :i===2?row([7,5],stair,entry,drawing):row([width-12,5],drawing,entry,stair);
+    const hall=w===35?4.5:5;
+    const top=i===1?row([width-7-hall,7],drawing,stair,entry)
+      :i===2?row([7,hall],stair,entry,drawing):row([width-7-hall,hall],drawing,entry,stair);
     const centre=prefs.beds===2||i===1?row([8],kitchen,rm('lounge')):i===2?row([width-8],rm('lounge'),rm('dining')):rm('lounge');
     if(w===35 && prefs.beds===2){
       if(i===1) centre.kids[0]=bands([middle-4],kitchen,rm('store'));
@@ -774,7 +832,7 @@ export function unitGrounds(plot,prefs){
         centre.kids.splice(1,0,rm('dining'));
       }
     }
-    const bottom=prefs.beds===2?row([width/2],rm('master',[4,7,'R']),rm('bed',[4,7,'L'])):i===1?row([width-9],master,rm('study')):row([width-10],master,kitchen);
+    const bottom=prefs.beds===2?row([width/2+(w===35?1:0)],rm('master',[4,7,'R']),rm('bed',[4,7,'L'])):i===1?row([width-9],master,rm('study')):row([width-10],master,kitchen);
     const house=bands([flight,middle],top,centre,bottom);
     const bay=prefs.cars===2?18:10.5;
     const tree=bands([front,d-front-back],row([w-bay],rm('lawn'),rm('porch')),row([side,width],rm('void'),house,rm('void')),rm('void'));
@@ -786,20 +844,21 @@ export function unitUppers(g,beds){
   const fb=boxAndStairs(g.rects);
   if(!fb || fb.up.y!==0) return [];
   const compact=g.plan.frontStair && fb.up.w===5.5;
-  if(!compact && (fb.up.w!==7 || ![0,fb.box.w-12,fb.box.w-7].includes(fb.up.x))) return [];
+  const hall=fb.box.w===29?4.5:5;
+  if(!compact && (fb.up.w!==7 || ![0,fb.box.w-7-hall,fb.box.w-7].includes(fb.up.x))) return [];
   const {box,up}=fb, w=box.w, sep=g.plan.unit==='portions';
-  const rear=compact?12:w===24?12:15, mid=box.d-up.d-rear;
+  const rear=compact?(sep?12:12.5):w===24?12:box.d>=42?15.5:15, mid=box.d-up.d-rear;
   const suite=t=>rm(t,[4,compact?6:7,t==='master'?'R':'L']);
-  const end=()=>row([w/2],suite('master'),suite('bed'));
-  const flank=(a,b)=>up.x===0?row([7,5],rm('stairs'),b,a):up.x===w-7?
-    row([w-12,5],a,b,rm('stairs')):row([w-12,7],a,rm('stairs'),b);
+  const end=()=>row([w/2+(compact?0:w===29?1:0)],suite('master'),suite('bed'));
+  const flank=(a,b)=>up.x===0?row([7,hall],rm('stairs'),b,a):up.x===w-7?
+    row([w-7-hall,hall],a,b,rm('stairs')):row([w-7-hall,7],a,rm('stairs'),b);
   const service=()=>sep?rm('kitchen'):rm('study');
   const deck=()=>rm('terrace');
-  const over=sep?row([10],rm('kitchen'),deck()):rm('void');
+  const over=sep?row([10],rm('kitchen'),deck()):beds===3?deck():rm('void');
   const span=compact?g.rects.find(r=>r.t==='porch').x-5.5:9;
   const smallFront=up.x>0?row([up.x,5.5],deck(),rm('stairs'),over):
-    row([5.5,sep?6.5:span],rm('stairs'),beds===3?rm('bed',[3.5,5,'L']):deck(),over);
-  const choices=sep && !compact && beds===2?[[flank(rm('drawing'),deck()),up.x===0?row([w-8],rm('lounge'),service()):row([8],service(),rm('lounge')),end()]]:compact?(beds===3&&sep?[]:[[smallFront,sep?row([w-9.6],rm('lounge'),rm('drawing')):rm('lounge'),end()]]):
+    row([5.5,sep?6.5:beds===3?13.5:span],rm('stairs'),beds===3?rm('bed',[4,6,'R']):deck(),over);
+  const choices=sep && !compact && beds===2?[[flank(rm('drawing'),deck()),up.x===0?row([w-(w===24?7:8)],rm('lounge'),service()):row([8],service(),rm('lounge')),end()]]:compact?(beds===3&&sep?[]:[[smallFront,sep?row([w-9.6],rm('lounge'),rm('drawing')):rm('lounge'),end()]]):
     beds===3&&!sep?[
       [flank(suite('bed'),deck()),rm('lounge'),end()],
       [flank(suite('bed'),deck()),up.x===0?row([w-8],rm('lounge'),rm('study')):row([8],rm('study'),rm('lounge')),end()]
@@ -815,11 +874,11 @@ export function unitUppers(g,beds){
     u.terrace=terraceArea(u.rects);
     return u;
   }).filter(u=>{
-    const base=compact&&sep?g.rects.map(r=>r.t==='porch'?{...r,t:'covered'}:r):g.rects;
+    const base=compact&&(sep||beds===3)?g.rects.map(r=>r.t==='porch'?{...r,t:'covered'}:r):g.rects;
     return feasible(u) && outlineGap(u.rects,base)<1 && (!sep||hasOpenStair(g,u));
   }).map(u=>{
-    if(compact&&sep) u.checks.push({level:'warn',title:'Room above parking',detail:'Confirm beams and supports for the covered porch with an engineer.'});
-    const share=stackShare(u.rects,g.rects);
+    if(compact&&(sep||beds===3)) u.checks.push({level:'warn',title:'Room above parking',detail:'Confirm beams and supports for the covered porch with an engineer.'});
+    const share=stackShare(plumbingRects(u),plumbingRects(g));
     u.checks.push({level:share>=0.5?'ok':'warn',title:'Plumbing alignment',detail:Math.round(share*100)+'% of upper bath area aligns with bathrooms below.'});
     u.score=u.checks.filter(c=>c.level==='ok').length;
     return u;
@@ -832,18 +891,21 @@ export function linkedHomes(plot,prefs) {
   const depth=18, bedrooms=15, centre=d-front-rear-depth-bedrooms;
   if(w<27||w>32||centre<10||centre>17||![1,2].includes(prefs.beds)) return [];
   const rule={front,rear,side:0}, kitchen=()=>rm('kitchen');
-  const suites=()=>row([w/2],rm('master',[4.5,7,'R']),rm('bed',[4.5,7,'L']));
+  const suites=()=>row([w/2+1],rm('master',[4.5,7,'R']),rm('bed',[4.5,7,'L']));
   const single=prefs.beds===1;
-  return (single?[0,1,2]:[0,2]).map(i=>{
+  return (single || (!prefs.wideBay && centre>=11 && w>=30)?[0,1,2]:[0,2]).map(i=>{
     const guest=rm('drawing',prefs.baths>prefs.beds?[4,5,'L']:null);
     const start=prefs.wideBay?row([w-7],rm('porch'),rm('stairs')):
       row([w-17,10],guest,rm('porch'),rm('stairs'));
     const living=()=>row([9],bands([3],rm('courtyard'),kitchen()),rm('lounge'));
     const mid=!single && i===2 ? row([9,w-18],bands([3],rm('courtyard'),kitchen()),rm('lounge'),rm('dining')):single&&i!==1?(i===0?rm('lounge'):row([w-10],rm('lounge'),rm('dining'))):living();
+    if(!single && i===1){
+      start.kids[0]=bands([14],guest,rm('store'));
+    }
     const tail=single?row([w-11],rm('master',[4.5,7,'R']),i===1?rm('study'):kitchen()):suites();
     const tree=bands([front,depth,centre,bedrooms],rm('lawn'),start,mid,tail,rm('void'));
     const g=floorDraft({tree,plot,rule,unit:prefs.unit,linked:true,noDrawing:!!prefs.wideBay,scheme:i,beds:prefs.beds,baths:prefs.wideBay?prefs.beds:prefs.baths,
-      storeys:2,openKitchen:true,openLiving:true,sepStairs:sep},i,i===2?'Dedicated dining zone':i===1?'Rear study · compact kitchen':'Full-width family living');
+      storeys:2,openKitchen:true,openLiving:true,sepStairs:sep},i,i===2?'Dedicated dining zone':i===1?(single?'Rear study · compact kitchen':'Pantry between drawing room and kitchen'):'Full-width family living');
     return g;
   });
 }
@@ -858,10 +920,10 @@ export function linkedUpper(g,beds){
   const suite=t=>rm(t,[4.5,7,t==='master'?'R':'L']);
   const front=sep?rm('drawing'):beds===3?rm('bed',[4,7,'R']):rm('study');
   const top=sep?row([w-17,10],front,rm('terrace'),rm('stairs')):
-    row([w-15,8],bands([3],rm('terrace'),front),rm('lobby'),rm('stairs'));
+    row([w-11.5,4.5],bands([3],rm('terrace'),front),rm('lobby'),rm('stairs'));
   const shaft=g.open.some(r=>r.type==='courtyard');
   const centre=shaft||sep?row([9],bands([3],rm('void'),rm(sep?'kitchen':'study')),rm('lounge')):rm('lounge');
-  const tail=row([w/2],suite('master'),suite('bed'));
+  const tail=row([w/2+1],suite('master'),suite('bed'));
   if(![2,3].includes(beds) || sep && beds!==2) return [];
   const list=[[top,centre,tail]];
   if(!sep && beds===2){
@@ -875,7 +937,7 @@ export function linkedUpper(g,beds){
     u.terrace=terraceArea(u.rects);
     return u;
   }).filter(validLinked).map(u=>{
-    const share=stackShare(u.rects,g.rects);
+    const share=stackShare(plumbingRects(u),plumbingRects(g));
     u.checks.push({level:share>=0.5?'ok':'warn',title:'Bath alignment',detail:Math.round(share*100)+'% overlap with bathrooms below.'});
     u.score=u.checks.filter(c=>c.level==='ok').length;
     return u;

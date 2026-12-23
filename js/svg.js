@@ -1,4 +1,5 @@
-import { dim, fmtLen } from './units.js';
+import {roomArea} from './planning.js';
+import { dim, fmtLen, fmtArea } from './units.js';
 // plan colours: cool drafting-sheet tints (public rooms sand-grey, bedrooms blue-grey, wet rooms teal), the same in light and dark mode
 const FILL = {
   drawing: '#f6e1bf', lobby: '#f4f5f4', lounge: '#f9edce', dining: '#f7e1bc',
@@ -50,12 +51,12 @@ export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = t
       const dir=L.plan.unit==='portions'?1:-1;
       const x=a=>X(stair.x+a), y=a=>Y(stair.z+(dir>0?a:stair.d-a));
       o+='<g stroke="#647d82" stroke-width=".75" fill="none">';
-      for(let i=0;i<=4;i++) o+=`<path d="M${x(i*.875)} ${y(0)}V${y(3.4)}"/>`;
+      for(let i=0;i<=3;i++) o+=`<path d="M${x(i*3.5/3)} ${y(0)}V${y(3.4)}"/>`;
       for(let i=0;i<=14;i++) o+=`<path d="M${x(3.5)} ${y(3.4+i*11.4/14)}H${x(7)}"/>`;
       o+=`<path stroke="#066955" stroke-width="1.6" d="M${x(.3)} ${y(1.7)}H${x(5.25)}V${y(15.6)}m-4 ${dir*6}l4 ${-dir*6} 4 ${dir*6}"/></g>`;
     }
   }
-  if (furniture && L.furniture) o += furnitureSVG(L.furniture.filter(i=>i.room!==L.gallery?.upper && i.room!==L.play), frame);
+  if (furniture && L.furniture) o += furnitureSVG(L.furniture.filter(i=>(i.room!==L.gallery?.upper || i===L.gallery?.seat) && i.room!==L.play), frame);
   if(L.gallery) {
     const g=L.gallery;
     o += `<rect x="${X(g.x)}" y="${Y(g.z+g.d)}" width="${g.w*s}" height="${g.d*s}" fill="white" stroke="#74582f" stroke-dasharray="4 2"/>`;
@@ -83,7 +84,8 @@ export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = t
       } else {
         const x0 = X(op.c), y0 = Y(op.at - op.w / 2);
         o += `<line x1="${x0}" x2="${x0}" y1="${y0}" y2="${y0 - wpx}" stroke="${PAPER}" stroke-width="4"/>`;
-        if (showDoor) o += `<path d="M${x0} ${y0} L${x0 + wpx} ${y0} A${wpx} ${wpx} 0 0 0 ${x0} ${y0 - wpx}" fill="none" stroke="#555" stroke-width=".9"/>`;
+        if(op.pocket) o+=`<path d="M${x0-1} ${y0}v${-half}m2 0v${-half}" stroke="#447171" stroke-width="1.2"/>`;
+        else if (showDoor) o += `<path d="M${x0} ${y0} L${x0 + wpx} ${y0} A${wpx} ${wpx} 0 0 0 ${x0} ${y0 - wpx}" fill="none" stroke="#555" stroke-width=".9"/>`;
       }
     }
   }
@@ -102,9 +104,9 @@ export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = t
       let tx = cx, ty = cy;
       const nameDy = r.parent ? -3 : 0;
       if (r.parent) { tx = X(r.x + r.w / 2); ty = Y(r.z + r.d / 2); }
-      else if (r.att) { ty = Y(r.z + r.d / 2) + (r.att.z > r.z + r.d / 2 ? 0 : 0); tx = X(r.x + (r.att.x > r.x ? (r.w - r.att.w) / 2 : r.att.w + (r.w - r.att.w) / 2)); }
-      const maxPx = (r.att && !frame.turn ? Math.max(2,r.w-r.att.w) : across) * s - 4;
-      const size = dim(r.w, r.d);
+      else if (r.att && !r.att.separate) { ty = Y(r.z + r.d / 2) + (r.att.z > r.z + r.d / 2 ? 0 : 0); tx = X(r.x + (r.att.x > r.x ? (r.w - r.att.w) / 2 : r.att.w + (r.w - r.att.w) / 2)); }
+      const maxPx = (r.att && !r.att.separate && !frame.turn ? Math.max(2,r.w-r.att.w) : across) * s - 4;
+      const size = r.type==='bed' && r.att && !overlay ? fmtArea(roomArea(r))+' net' : dim(r.w, r.d);
       const [nx, ny] = off(tx, ty, 0, nameDy), [zx, zy] = off(tx, ty, 0, nameDy + (r.parent ? 9 : overlay ? 17 : 12));
       txt += `<text x="${nx}" y="${ny}" font-size="${fit(nm, fs, maxPx)}" text-anchor="middle" fill="#222" font-weight="${r.parent ? 500 : 600}" ${halo}>${nm}</text>`;
       // every room shows its size, washrooms and the kitchen included
