@@ -1,6 +1,6 @@
 import {roofRoom} from './roofroom.js';
 import { applyExtra } from './gallery.js';
-import { PRESETS, MARLA, ruleFor, hasOpenStair } from './layout.js';
+import { PRESETS, MARLA, ruleFor, supportsBay, hasOpenStair } from './layout.js';
 import { planSVG } from './svg.js';
 import { STYLES, SITE_DEFAULT } from './styles.js';
 import { parseRequest } from './nlp.js';
@@ -586,8 +586,9 @@ function syncFloors() {
 function syncBrief(){
   const two=floors()===2, down=+$('pb').value, total=down+(two?+$('pup').value:0);
   const w=+$('pw').value,d=+$('pd').value;
-  const wide=two && w>=27 && w<=32 && d>=49 && d<=54 && (w*d<=1580 || w===30);
-  $('roofChoice').hidden=!(two && ((w===25 && d===45)||(w===35 && d===65)));
+  const expanded=two && supportsBay(w,d);
+  const wide=expanded || two && w>=27 && w<=32 && d>=49 && d<=54 && (w*d<=1580 || w===30);
+  $('roofChoice').hidden=!(expanded || two && ((w===25 && d===45)||(w===35 && d===65)));
   $('widthRow').hidden=!wide;
   $('sideField').hidden=w*d<=1580;
   $('totalBeds').replaceChildren(...Array.from({length:10},(_,i)=>new Option(String(i+1),String(i+1))));
@@ -597,14 +598,18 @@ function syncBrief(){
     $('splitChoice').add(new Option(n+' ground · '+(total-n)+' first',String(n)));
   }
   $('splitChoice').value=down;
-  if(!wide || ![1,2].includes(down) || ![2,3].includes(total-down)) $('footprint').value='standard';
+  if(!wide || $('pporch').value==='no' || ![1,2].includes(down) || !(expanded?[1,2,3]:[2,3]).includes(total-down)) $('footprint').value='standard';
   else if(!$('footprint').dataset.chosen) $('footprint').value='wide';
+  if(expanded && !(w===35 && d===65) && $('roofBed').checked && $('footprint').value!=='wide') $('roofBed').checked=false;
+  if(wide) $('roofChoice').hidden=$('footprint').value!=='wide' && !(w===35 && d===65);
+  $('footprint').options[0].textContent=w>=35?'Porch and garden':'Full width · concept';
+
   $('bayRow').hidden=!wide || $('footprint').value!=='wide' || +$('pcars').value<2;
   $('carCount').value=String(Math.max(1,+$('pcars').value));
   const msg=[];
   if(two && $('unitMode').value==='portions' && down!==total-down) msg.push('For equal portions, choose an even split.');
   if(wide && $('footprint').value==='wide'){
-    msg.push('No side gaps · verify local coverage limits.');
+    msg.push(w>=35?'Side gardens · check local coverage limits.':'No side gaps · verify local coverage limits.');
     const capacity=$('bayMode').value==='double'?2:1;
     if(+$('pcars').value>capacity) msg.push(capacity+' covered. Extra cars need off-site parking.');
   }

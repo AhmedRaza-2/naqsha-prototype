@@ -21,12 +21,12 @@ export function roofRoom(U){
   const B=U.B, mum=mumtyBox(U.rooms.find(r=>r.type==='stairs'),B);
   if(!mum) return null;
   const w=B.w>=28?13:11,d=B.w>=28?14:12;
-  const x=Math.max(B.x+2,Math.min(B.x+B.w-2-w,(mum.x0+mum.x1-w)/2));
+  const x=Math.max(B.x+6.5,Math.min(B.x+B.w-2-w,(mum.x0+mum.x1-w)/2));
   const z=mum.z1+5;
   if(z+d>B.z+B.d-1.5) return null;
   const room={id:'roofBed',type:'bed',name:'Roof Bedroom',x,z,w,d};
   const head={id:'mumty',type:'stairs',name:'Mumty',x:mum.x0,z:mum.z0,w:mum.x1-mum.x0,d:mum.z1-mum.z0};
-  const doorX=Math.abs(B.x+B.w/2-head.x-head.w/2)>Math.abs(B.z+B.d/2-head.z-head.d/2)+2;
+  const doorX=U.plan.linked || Math.abs(B.x+B.w/2-head.x-head.w/2)>Math.abs(B.z+B.d/2-head.z-head.d/2)+2;
   // Keep the exit beside the guarded stairwell, on the wider strip of landing.
   const exitX=mum.sr.x-mum.x0>mum.x1-mum.sr.x-mum.sr.w?mum.x0+1.85:mum.x1-1.85;
   const openings=[
@@ -36,5 +36,16 @@ export function roofRoom(U){
   ];
   const piece=(k,cx,cz,width,depth,h)=>({k,key:'roof-'+k,room:room.id,x:cx,z:cz,w:width,d:depth,h,y:0,fx:0,fz:-1});
   const furniture=[piece('bedQueen',x+w/2,z+d-3.9,5,6.7,2.2),piece('bedside',x+w/2+3.65,z+d-1.5,1.65,1.6,1.9)];
-  return {plot:U.plot,B,plan:{},label:'Roof',upper:true,beds:1,rooms:[room,head],openings,furniture,open:[],room};
+  const rooms=[room,head];
+  const bath={id:'roofBath',type:'bath',name:'Washroom',x:x-5,z,w:5,d:8};
+  if(bath){
+    rooms.push(bath);
+    openings.push({room:bath.id,to:room.id,kind:'door',o:'v',c:x,at:z+4,w:2.8});
+    for(const [k,cx,cz,width,depth,h,fz] of [
+      ['basin',x-3.7,z+0.95,1.6,1.3,3,1],
+      ['toilet',x-1.5,z+1.35,1.4,2.2,2.2,1],
+      ['shower',x-3.2,z+6.25,2.9,2.9,7,-1]
+    ]) furniture.push({...piece(k,cx,cz,width,depth,h),room:bath.id,fz});
+  }
+  return {plot:U.plot,B,plan:{},label:'Roof',upper:true,beds:1,rooms,openings,furniture,open:[],room,bath};
 }

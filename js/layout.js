@@ -28,11 +28,19 @@ export const STAIR_ROOM = { wid: 7, len: 13.5 };
 export const PRESETS = [
   { label: '5 Marla', w: 25, d: 45 },
   { label: '7 Marla', w: 30, d: 50 },
+  { label: '8 Marla', w: 30, d: 60 },
   { label: '10 Marla', w: 35, d: 65 },
+  { label: '12 Marla', w: 40, d: 68 },
   { label: '1 Kanal', w: 50, d: 90 },
+  { label: '2 Kanal', w: 75, d: 120 },
 ];
 
 // Indicative setbacks only. Verify against CDA/LDA/RDA before building.
+// A front bay and open stair need 29 ft across and three usable depth bands.
+export function supportsBay(w,d){
+  return w>=29 && w<=34 && d>=55 && d<=62 || w>=35 && w<=80 && d>=60 && d<=140;
+}
+
 export function ruleFor(w, d) {
   const marla = (w * d) / MARLA;
   if (marla <= 6) return { front: 5, rear: 4, side: 0, cover: 75, label: 'up to 6 marla' };   // the car porch beside the drawing room is the rest of the front open space

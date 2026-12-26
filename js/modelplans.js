@@ -3,7 +3,7 @@
 import { reviewPlan } from './planning.js';
 import { score, check as rowCheck, OPEN, MARLA_SQFT, toRects, outsideDoors } from './bands.js';
 import { wrap, serialize, toRects as treeRects, check as treeCheck } from './tree.js';
-import { finalize, ruleFor, turningStair, hasOpenStair } from './layout.js';
+import { finalize, ruleFor, supportsBay, turningStair, hasOpenStair } from './layout.js';
 import { furnish, applyOverrides } from './furniture.js';
 import { tidyRects } from './tidy.js';
 import { familyCourt, frontStairPlan, proportionBaths, balconyRoom, reshapeFor, applyReshape, dropTerrace, dropGuestBath, dropLoungeBath, addPorchRoom, standardStairs, sizePorch, dropRoom, lawnToPorch, scaleTerrace, upperDrawing, refitBox, growUpperStairs, varyBaths } from './plantweak.js';
@@ -213,15 +213,16 @@ export async function modelLayouts(plot, prefs, onStatus, opts = {}) {
   const rsh = own ? reshapeFor(plot.w, plot.d, own) : null;      // the visitor's own open space on any mix of sides
   const inner = rsh ? { w: rsh.w, d: rsh.d } : plot;
   const explicit=prefs.unit==='family'||prefs.unit==='portions';
+  const expanded=supportsBay(plot.w,plot.d);
   if(request.storeys===2 && prefs.fullWidth && family==='any' && !omit.includes('drawing') && !omit.includes('lounge') &&
-     porch!=='no' && [2,3].includes(prefs.upBeds) && !prefs.upOver && prefs.terrace!=='without' &&
-     !setbacks?.side && (plot.w*plot.d<=1580 || (plot.w===30 && plot.d<=54))){
+     porch!=='no' && (expanded?[1,2,3]:[2,3]).includes(prefs.upBeds) && !prefs.upOver && prefs.terrace!=='without' &&
+     (plot.w>=35 || !setbacks?.side) && (expanded || plot.w*plot.d<=1580 || (plot.w===30 && plot.d<=54))){
     const unit=prefs.unit==='portions'||stairs==='separate'?'portions':'family';
     const full=linkedHomes(plot,{...prefs,unit}).filter(g=>!opts.exclude?.has(g.text) && validLinked(g) && linkedUpper(g,prefs.upBeds).length);
     if(full.length) {
       const capacity=prefs.wideBay?2:1;
-      full.note='Full-width concept · check setbacks and coverage locally.'+
-        (prefs.wideBay?' Two covered bays replace the ground drawing room and guest bath.':'')+
+      full.note='Porch and terrace concept · check setbacks and coverage locally.'+
+        (full[0].plan.noDrawing?' Two covered bays replace the ground drawing room and guest bath.':'')+
         (cars>capacity?' Extra cars need off-plot parking.':'');
       return full;
     }
@@ -898,25 +899,34 @@ export function unitUppers(g,beds){
 }
 
 export function linkedHomes(plot,prefs) {
-  const {w,d}=plot, sep=prefs.unit==='portions';
-  const front=prefs.setbacks?.front??3, rear=prefs.setbacks?.rear??3;
-  const depth=18, bedrooms=15, centre=d-front-rear-depth-bedrooms;
-  if(w<27||w>32||centre<10||centre>17||![1,2].includes(prefs.beds)) return [];
-  const rule={front,rear,side:0}, kitchen=()=>rm('kitchen');
+  const {d}=plot, sep=prefs.unit==='portions';
+  const large=plot.w>=35, defaults=ruleFor(plot.w,d);
+  const side=large?(prefs.setbacks?.side??Math.max(defaults.side,(plot.w-48)/2)):0;
+  const w=plot.w-2*side;
+  const front=prefs.setbacks?.front??(large?Math.min(defaults.front,d-51):3);
+  const rear=prefs.setbacks?.rear??(large?Math.max(defaults.rear,d-front-66):3);
+  const expanded=supportsBay(plot.w,d);
+  const depth=18, bedrooms=expanded?Math.min(18,Math.max(15,d-front-rear-33)):15, centre=d-front-rear-depth-bedrooms;
+  if(w<27||w>(expanded?48:32)||centre<10||centre>(expanded?30:17)||![1,2].includes(prefs.beds)) return [];
+  const rule={front,rear,side}, kitchen=()=>rm('kitchen');
   const suites=()=>row([w/2+1],rm('master',[4.5,7,'R']),rm('bed',[4.5,7,'L']));
   const single=prefs.beds===1;
-  return (single || (!prefs.wideBay && centre>=11 && w>=30)?[0,1,2]:[0,2]).map(i=>{
+  return (single || (!prefs.wideBay && centre>=11 && w>=29)?[0,1,2]:[0,2]).map(i=>{
     const guest=rm('drawing',prefs.baths>prefs.beds?[4,5,'L']:null);
-    const start=prefs.wideBay?row([w-7],rm('porch'),rm('stairs')):
-      row([w-17,10],guest,rm('porch'),rm('stairs'));
+    const keepGuest=prefs.wideBay && w>=39;
+    const bay=keepGuest?19:10;
+    const start=prefs.wideBay && !keepGuest?row([w-7],rm('porch'),rm('stairs')):
+      row([w-7-bay,bay],guest,rm('porch'),rm('stairs'));
     const living=()=>row([9],bands([3],rm('courtyard'),kitchen()),rm('lounge'));
-    const mid=!single && i===2 ? row([9,w-18],bands([3],rm('courtyard'),kitchen()),rm('lounge'),rm('dining')):single&&i!==1?(i===0?rm('lounge'):row([w-10],rm('lounge'),rm('dining'))):living();
+    const mid=expanded && single && i===0?row([10],bands([4],rm('courtyard'),kitchen()),rm('lounge')):!single && i===2 ? row([9,w-18],bands([3],rm('courtyard'),kitchen()),rm('lounge'),rm('dining')):single&&i!==1?(i===0?rm('lounge'):row([w-10],rm('lounge'),rm('dining'))):living();
     if(!single && i===1){
       start.kids[0]=bands([14],guest,rm('store'));
     }
-    const tail=single?row([w-11],rm('master',[4.5,7,'R']),i===1?rm('study'):kitchen()):suites();
-    const tree=bands([front,depth,centre,bedrooms],rm('lawn'),start,mid,tail,rm('void'));
-    const g=floorDraft({tree,plot,rule,unit:prefs.unit,linked:true,noDrawing:!!prefs.wideBay,scheme:i,beds:prefs.beds,baths:prefs.wideBay?prefs.beds:prefs.baths,
+    const tail=expanded && single && i===0?row([w-14,8],rm('master',[4.5,7,'L']),rm('study'),rm('store')):single?row([w-11],rm('master',[4.5,7,'R']),i===1?rm('study'):kitchen()):suites();
+    const core=bands([depth,centre],start,mid,tail);
+    const tree=large?wrap(plot.w,d,{x:side,y:front,w,d:d-front-rear},core):
+      bands([front,depth,centre,bedrooms],rm('lawn'),start,mid,tail,rm('void'));
+    const g=floorDraft({tree,plot,rule,unit:prefs.unit,roofBed:!!prefs.roofBed,linked:true,noDrawing:!!prefs.wideBay && !keepGuest,scheme:i,beds:prefs.beds,baths:prefs.wideBay && !keepGuest?prefs.beds:prefs.baths,
       storeys:2,openKitchen:true,openLiving:true,sepStairs:sep},i,i===2?'Dedicated dining zone':i===1?(single?'Rear study · compact kitchen':'Pantry between drawing room and kitchen'):'Full-width family living');
     return g;
   });
@@ -931,21 +941,23 @@ export function linkedUpper(g,beds){
   const {box,up}=boxAndStairs(g.rects), w=box.w, sep=g.plan.unit==='portions';
   const suite=t=>rm(t,[4.5,7,t==='master'?'R':'L']);
   const front=sep?rm('drawing'):beds===3?rm('bed',[4,7,'L']):rm('study');
-  const top=sep?row([w-17,10],front,rm('terrace'),rm('stairs')):
+  const top=sep?row([w-16,9],front,rm('terrace'),rm('stairs')):
     row([w-16,9],front,rm('terrace'),rm('stairs'));
   const shaft=g.open.some(r=>r.type==='courtyard');
-  const centre=shaft||sep?row([9],bands([3],rm('void'),rm(sep?'kitchen':'study')),rm('lounge')):rm('lounge');
-  const tail=row([w/2+1],suite('master'),suite('bed'));
-  if(![2,3].includes(beds) || sep && beds!==2) return [];
-  const list=[[top,centre,tail]];
+  const vent=g.open.find(r=>r.type==='courtyard');
+  const centre=shaft||sep?row([vent?.w||9],bands([vent?.d||3],rm('void'),rm(sep?'kitchen':'study')),rm('lounge')):rm('lounge');
+  const expanded=g.plot.d>=55;
+  const tail=beds===1?row([w-11],suite('master'),rm('study')):row([w/2+1],suite('master'),suite('bed'));
+  if(!(expanded?[1,2,3]:[2,3]).includes(beds) || sep && beds!==2 && !(expanded && beds===1)) return [];
+  const list=[[beds===1 && !sep?row([w-7],rm('terrace'),rm('stairs')):top,centre,tail]];
   if(!sep && beds===2){
     list.push([row([w-17,10],suite('bed'),rm('terrace'),rm('stairs')),centre,row([w-11],suite('master'),rm('study'))]);
     list.push([row([w-7],rm('terrace'),rm('stairs')),centre,tail]);
   }
   return list.map((kids,i)=>{
-    const tree=wrap(w,g.plot.d,box,bands([18,box.d-33],...kids));
+    const tree=wrap(g.plot.w,g.plot.d,box,bands([18,box.d-(expanded?Math.min(36,Math.max(33,box.d-15)):33)],...kids));
     const u=floorDraft({tree,plot:g.plot,box,up,beds,baths:beds,floor:1,rule:g.plan.rule,
-      linked:true,upDrawing:sep,unit:g.plan.unit,frontLanding:!sep,openKitchen:true},i,['Rear suites','Split suites','Full terrace'][i]);
+      linked:true,roofBed:g.plan.roofBed,upDrawing:sep,unit:g.plan.unit,frontLanding:!sep,openKitchen:true},i,['Rear suites','Split suites','Full terrace'][i]);
     u.terrace=terraceArea(u.rects);
     return u;
   }).filter(validLinked).map(u=>{

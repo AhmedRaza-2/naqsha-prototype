@@ -400,3 +400,40 @@ test('preset duplex bedrooms have clear rectangles and private, adjacent baths',
     }
   }
 });
+
+test('8 marla family keeps porch, independent bedroom doors, terrace and roof suite',async()=>{
+  for(const upBeds of [1,2,3]){
+    const plans=await modelLayouts({w:30,d:60},{storeys:2,fullWidth:true,roofBed:true,beds:1,baths:2,unit:'family',cars:1,upBeds});
+    assert.equal(plans.length,3);
+    assert.ok(plans.some(g=>g.open.some(r=>r.type==='courtyard')));
+    for(const g of plans){
+      assert.ok(g.open.some(r=>r.type==='porch' && r.w>=10 && r.d>=18));
+      assert.ok(g.openings.some(o=>o.main && o.room==='lounge'));
+      assert.ok(g.openings.some(o=>o.room==='drawing' && o.to==='lounge'));
+      assert.ok(g.openings.some(o=>o.room==='stairs' && o.join));
+      const [u]=await upperLayouts(g,{beds:upBeds});
+      assert.ok(u.terrace>0);
+      assert.equal(u.openings.filter(o=>o.kind==='door' && o.to==='lounge' && o.room.startsWith('bed')).length,upBeds);
+      const roof=roofRoom(u);
+      assert.ok(roof.bath.x>=u.B.x && roof.bath.z+roof.bath.d<=u.B.z+u.B.d);
+      assert.ok(roof.furniture.some(f=>f.room===roof.bath.id && f.k==='shower'));
+    }
+  }
+});
+
+test('Porch, terrace and roof washroom fit across the larger presets',async()=>{
+  for(const [w,d] of [[30,50],[35,65],[40,68],[50,90],[75,120]]){
+    for(const [unit,beds,upBeds] of [['family',1,3],['portions',2,2]]){
+      const plans=await modelLayouts({w,d},{storeys:2,unit,beds,upBeds,baths:beds+1,cars:1,roofBed:true,fullWidth:true});
+      assert.ok(plans.length>=2,w+' '+unit);
+      for(const g of plans){
+        assert.ok(g.open.some(o=>o.type==='porch' && o.w>=10));
+        const [u]=await upperLayouts(g,{beds:upBeds});
+        assert.ok(u.terrace>0 && !u.review.through.length);
+        const roof=roofRoom(u);
+        assert.ok(roof.bath.x>=u.B.x && roof.bath.z+roof.bath.d<=u.B.z+u.B.d);
+        assert.ok(roof.furniture.some(f=>f.k==='toilet'));
+      }
+    }
+  }
+});

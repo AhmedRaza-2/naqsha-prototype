@@ -1485,7 +1485,24 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
       const entrance={o0:x+0.9,o1:x+4.1,sill:0,top:gh};
       mwall('x',x,x+w,z-t,z,1,entrance);
       mwall('x',x,x+w,z+d,z+d+t,-1,null);
-      mwall('z',z-t,z+d+t,x-t,x,1,null);
+      if(suite.bath){
+        const a=suite.bath.x,b=z+8;
+        mwall('z',z-t,z+d+t,x-t,x,1,{o0:z+2.6,o1:z+5.4,sill:0,top:gh});
+        mwall('z',z,b,a-t,a,1,null);
+        mwall('x',a-t,x-t,z-t,z,1,null);
+        mwall('x',a-t,x-t,b,b+t,-1,null);
+        box(roofG,a-t,x-t,yR+wh,yR+wh+0.4,z-t,b+t,mConcrete,false);
+        plane(a,x-t,z,b,yR+0.05,mConcrete,roofG);
+        const pivot=new THREE.Group();
+        pivot.position.set(x-t/2,yR+0.06,z+2.6);
+        const leaf=new THREE.Mesh(new THREE.BoxGeometry(0.12,gh-0.08,2.75),mDoor);
+        leaf.position.set(0,gh/2,1.38);
+        pivot.add(leaf);roofG.add(pivot);
+        const col={x0:x-t,x1:x,z0:z+2.6,z1:z+5.4,k:'door'};
+        const door={kind:'swing',pivot,open:-Math.PI/2,t:0,target:0,upper:true,roof:true,dy:yR,mesh:leaf,name:'Roof washroom',x:x-t/2,z:z+4,main:false,col};
+        col.door=leaf.userData.door=door;
+        roofColliders.push(col);doorList.push(door);
+      }else mwall('z',z-t,z+d+t,x-t,x,1,null);
       mwall('z',z-t,z+d+t,x+w,x+w+t,-1,opening(z,z+d,'window'));
       box(roofG,x-t,x+w+t,yR+wh,yR+wh+0.4,z-t,z+d+t,mConcrete,false);
       plane(x,x+w,z,z+d,yR+0.04,mDoor,roofG);
@@ -1504,7 +1521,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         const group=new THREE.Group();
         group.position.y=yR+0.05;roofG.add(group);
         furnReady.push(addFurniture(group,suite.furniture,{rugs:[],art:[]}));
-        for(const f of suite.furniture) roofColliders.push({x0:f.x-f.w/2,x1:f.x+f.w/2,z0:f.z-f.d/2,z1:f.z+f.d/2,k:'furniture'});
+        for(const f of suite.furniture) if(f.k!=='shower') roofColliders.push({x0:f.x-f.w/2,x1:f.x+f.w/2,z0:f.z-f.d/2,z1:f.z+f.d/2,k:'furniture'});
         const lamp=new THREE.PointLight('#ffe7cd',26,18,2);
         lamp.position.set(x+w/2,yR+7,z+d/2);roofG.add(lamp);
       }
