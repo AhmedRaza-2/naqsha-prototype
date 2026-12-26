@@ -61,9 +61,11 @@ export function planSVG(L, { openStair=false, maxW = 320, maxH = 470, labels = t
     const g=L.gallery;
     o += `<rect x="${X(g.x)}" y="${Y(g.z+g.d)}" width="${g.w*s}" height="${g.d*s}" fill="white" stroke="#74582f" stroke-dasharray="4 2"/>`;
   }
-  for (const op of L.openings) {
+  for (const raw of L.openings) {
+    const [a,b]=raw.openSpan||[];
+    const op=raw.openSpan?{...raw,at:(a+b)/2,w:b-a}:raw;
     if(openStair && op.room==='stairs' && op.kind==='window') continue;
-    const showDoor=op.kind==='door' && !(openStair && op.room==='stairs');
+    const showDoor=op.kind==='door' && !op.join && !(openStair && op.room==='stairs');
     const half = (op.w / 2) * s;
     if (op.kind === 'window') {
       const col = WINDOW;

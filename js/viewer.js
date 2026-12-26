@@ -275,11 +275,18 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
   /** Climb to the first floor (or come back down): the visitor appears just beyond the door of the stairs. */
   function visitRoof(){
     const r=S.roofBedroom;
-    if(!r) return;
+    if(!S.mumty || !stairs?.roofUp) return;
     setMode('walk');
     state.floor=1;state.hs=2*STOREY;state.onRoofDeck=true;state.inS=false;
-    state.pos.set(r.x+2.5,state.hs+eye,r.z+1.7);
-    state.yaw=Math.atan2(2.5-r.w/2,1.7-r.d+4);
+    if(r){
+      state.pos.set(r.x+2.5,state.hs+eye,r.z+1.7);
+      state.yaw=Math.atan2(2.5-r.w/2,1.7-r.d+4);
+    }else{
+      const door=doors.find(d=>d.roof),m=S.mumty;
+      const dx=door.x<m.x0?-1:door.x>m.x1?1:0,dz=door.z<m.z0?-1:door.z>m.z1?1:0;
+      state.pos.set(door.x+dx*2.5,state.hs+eye,door.z+dz*2.5);
+      state.yaw=Math.atan2(dx,dz);
+    }
     state.pitch=-0.22;
     hooks.onFloor?.(1);dirty=true;
   }
@@ -829,6 +836,7 @@ export function createViewer(host, L, styleId, hooks = {}, U = null, colors = {}
     get roofVisible() { return roofG.visible; },
     get mode() { return state.mode; },
     get fov() { return state.fov; },
+    get hasRoofAccess(){return !!(stairs?.roofUp && S.mumty);},
     get cutaway() { return state.cutaway; },
     get touring() { return tour.on; },
     dispose() {

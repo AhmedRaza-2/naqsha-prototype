@@ -1446,7 +1446,7 @@ function renderStyles() {
   drawSwatches();
   bindFacade();
   swatches($('swwallc'), WALLC, S.site.wallColor, (c) => { S.site.wallColor = c; drawStyleCards(); });
-  const siteSel = [['swallstyle', 'wall'], ['swallh', 'wallH', Number], ['sgate', 'gate'], ['sgatefinish', 'gateFinish'], ['scar', 'car'], ['scarc', 'carColor']];
+  const siteSel = [['swallstyle', 'wall'], ['swallh', 'wallH', Number], ['sgate', 'gate'], ['sgatefinish', 'gateFinish'], ['sparking', 'parking'], ['scar', 'car'], ['scarc', 'carColor']];
   for (const [id, key, cast] of siteSel) { $(id).value = String(S.site[key]); $(id).onchange = () => { S.site[key] = cast ? cast($(id).value) : $(id).value; if (key === 'car' && S.site.car !== 'none') S.site.carsAsked ||= 1; if (key !== 'car' && key !== 'carColor') drawStyleCards(); }; }
   const target=host.children[Math.max(0,STYLE_IDS.indexOf(preferred))];
   target.click();
@@ -1523,7 +1523,8 @@ function openViewer({ createViewer, timeName }, preview = false, upper = S.up) {
   const look = (preview ? $('flook').value : S.look) || STYLES[style].look || lookFor(STYLES[style].family);
   $('viewer').hidden = false;
   document.body.style.overflow = 'hidden';
-  $('vroofBed').hidden=!roofRoom(upper);
+  $('vroofBed').hidden=true;
+  $('vroofBed').textContent=roofRoom(upper)?'Roof bedroom':'Go to roof';
   $('vfloor').hidden = !upper; $('vfirst').hidden=!upper;
   $('vfloor').textContent = 'Go upstairs';
   $('vview').value = 'walk';
@@ -1607,13 +1608,14 @@ function openViewer({ createViewer, timeName }, preview = false, upper = S.up) {
   card(null);
   $('vcolors').setAttribute('aria-expanded', 'false');
   const v = S.viewer;
+  $('vroofBed').hidden=!v.hasRoofAccess;
   swatches($('vswwall'), WALLS.slice(1), S.colors.wall, (c) => v.setColors({ wall: c }));
   swatches($('vswint'), INTERIORS.slice(1), null, (c) => v.setColors({ interior: c }));
   swatches($('vswtrim'), TRIMS.slice(1), S.colors.trim, (c) => v.setColors({ trim: c }));
   swatches($('vswfl'), FLOORS_L.slice(1), S.site.floorLiving, (c) => c && v.setFloors({ living: c }), FLOOR_LOOK);
   swatches($('vswfb'), FLOORS_B.slice(1), S.site.floorBed, (c) => c && v.setFloors({ bed: c }), FLOOR_LOOK);
   swatches($('vswwc'), WALLC, S.site.wallColor, (c) => v.setSite({ wallColor: c }));
-  for (const [id, key, cast] of [['vwall', 'wall'], ['vwallh', 'wallH', Number], ['vgate', 'gate'], ['vcar', 'car'], ['vcarc', 'carColor']]) {
+  for (const [id, key, cast] of [['vwall', 'wall'], ['vwallh', 'wallH', Number], ['vgate', 'gate'], ['vparking', 'parking'], ['vcar', 'car'], ['vcarc', 'carColor']]) {
     $(id).value = String(S.site[key]);
     $(id).onchange = () => { const val = cast ? cast($(id).value) : $(id).value; S.site[key] = val;
       if (key === 'car' && val !== 'none') S.site.carsAsked ||= 1;

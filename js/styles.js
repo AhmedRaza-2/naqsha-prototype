@@ -1,4 +1,4 @@
-export const SITE_DEFAULT = { wall: 'plain', wallH: 4.5, wallColor: null, gate: 'slide', gateFinish: 'auto', car: 'auto', carColor: 'white', mumty: 'auto', floorLiving: null, floorBed: null,
+export const SITE_DEFAULT = { wall: 'plain', wallH: 4.5, wallColor: null, gate: 'slide', gateFinish: 'auto', parking:'auto', car: 'auto', carColor: 'white', mumty: 'auto', floorLiving: null, floorBed: null,
   screen: 'auto', roof: 'auto', windows: 'standard', shutters: false, cladding: 'none', facade: 'auto', facadeSeed: 0 };
 
 export const STYLES = {

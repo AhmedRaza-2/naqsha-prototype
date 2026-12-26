@@ -158,6 +158,18 @@ export function planToLayout(item, index, preview = false) {
       if(glass.at-glass.w/2>at+1.3) L.openings.push({o:'h',c:glass.c,at,w:2.4,kind:'window',room:r.id,sill:3,top:7});
     }
   }
+  if(plan.unit){
+    // Preserve routing anchors, but omit the door leaf and lintel at open landings.
+    const s=rooms.find(r=>r.type==='stairs');
+    L.openings=L.openings.filter(o=>!(o.room==='stairs' && o.kind==='window' && plan.linked && o.o==='v'));
+    for(const op of L.openings){
+      if(op.room==='stairs' && (['lobby','lounge','dining'].includes(op.to) || op.landing)){
+        op.join=true;
+        if(op.to==='lobby') op.openSpan=[s.z,s.z+s.d];
+        else if(op.o==='h' && !plan.linked)op.openSpan=[s.x,s.x+s.w];
+      }
+    }
+  }
   L.review = reviewPlan(L);
   if (preview) return L;
   L.checks.push(...L.review.checks);
@@ -918,9 +930,9 @@ function validLinked(l){
 export function linkedUpper(g,beds){
   const {box,up}=boxAndStairs(g.rects), w=box.w, sep=g.plan.unit==='portions';
   const suite=t=>rm(t,[4.5,7,t==='master'?'R':'L']);
-  const front=sep?rm('drawing'):beds===3?rm('bed',[4,7,'R']):rm('study');
+  const front=sep?rm('drawing'):beds===3?rm('bed',[4,7,'L']):rm('study');
   const top=sep?row([w-17,10],front,rm('terrace'),rm('stairs')):
-    row([w-11.5,4.5],bands([3],rm('terrace'),front),rm('lobby'),rm('stairs'));
+    row([w-16,9],front,rm('terrace'),rm('stairs'));
   const shaft=g.open.some(r=>r.type==='courtyard');
   const centre=shaft||sep?row([9],bands([3],rm('void'),rm(sep?'kitchen':'study')),rm('lounge')):rm('lounge');
   const tail=row([w/2+1],suite('master'),suite('bed'));
