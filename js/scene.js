@@ -1,3 +1,4 @@
+import {foothills,plantGarden,palmCrown,gateLights} from './landscape.js';
 import {mumtyBox,roofRoom} from './roofroom.js';
 import * as THREE from 'three';
 import { finish, lightweight, daylight } from './surfaces.js';
@@ -214,6 +215,10 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   const mSkirt = mat('#d4cbc0', { roughness: 0.55 });
   const mTrim = mat(st.trim, { roughness: 0.7 }), mAccent = mat(st.accent, { roughness: 0.75 });
   const mGlass = new THREE.MeshStandardMaterial({ envMap: daylight() || null, color:st.glass, metalness:0.46, roughness:0.085, transparent:true, depthWrite:false, opacity:0.49, envMapIntensity:2.1 });
+  const mWindow=mGlass.clone();
+  mWindow.roughness=0.12;
+  mWindow.userData.landscape=true;
+
   const mFrame = mat(st.frame, { roughness: 0.45, metalness: 0.3 });
   const mStone = texMat('stone', { roughness: 0.8 }, 4);
   const mLedge = texMat('ledge', { roughness: 0.85, bumpMap: makeTex('ledge'), bumpScale: 0.04 }, 6);
@@ -347,6 +352,16 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   if (hugB) { cwall(0, B.x, D - cw / 2, D + cw / 2); cwall(B.x + B.w, W, D - cw / 2, D + cw / 2); } else cwall(0, W, D - cw / 2, D + cw / 2);
   sideWall(-cw / 2, cw / 2, hugL);
   sideWall(W - cw / 2, W + cw / 2, hugR);
+  let pillarGlow=null;
+  if(!context && site.wall!=='none'){
+    const xs=[gateLo-0.4,gateHi+0.4],height=Math.max(6,ch+1.5);
+    pillarGlow=gateLights(world,xs,height);
+    for(const x of xs){
+      const y=height*0.57;
+      box(world,x-0.21,x+0.21,y-0.45,y+0.45,-0.93,-0.75,mFrame,false);
+      box(world,x-0.16,x+0.16,y-0.38,y+0.38,-0.96,-0.93,mDownlight,false);
+    }
+  }
   if (site.wall !== 'none') [gateLo - 0.4, gateHi + 0.4].forEach((x) => { box(world, x - 0.7, x + 0.7, 0, Math.max(6, ch + 1.5), -0.75, 0.75, mStone, true); box(world, x - 0.85, x + 0.85, Math.max(6, ch + 1.5), Math.max(6, ch + 1.5) + 0.4, -0.9, 0.9, mTrim); });
   if (site.wall !== 'none') {                                       // the gate: a sliding leaf parked beside the gateway, or two swing leaves; it opens and closes like the doors
     const gw = gateHi - gateLo, gh = Math.max(5.3, ch + 0.8);
@@ -540,7 +555,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
         ? box(walls, s0, s1, y0, y1, c + off - th, c + off + th, m, false) : box(walls, c + off - th, c + off + th, y0, y1, s0, s1, m, false));
       const outSide = -inDir;                                    // direction of the outside, for outer walls
       if (p.kind === 'window') {
-        along(o0, o1, p.sill, p.top, 0.04, mGlass);
+        along(o0, o1, p.sill, p.top, 0.04, mWindow);
         along(o0 - fw, o1 + fw, p.top - 0.03, p.top + fw, 0.22, mFrame);       // frame pieces reach 0.03 ft into the opening: flush with the wall's reveal they flickered against it
         along(o0 - fw, o0 + 0.03, p.sill, p.top, 0.22, mFrame);
         along(o1 - 0.03, o1 + fw, p.sill, p.top, 0.22, mFrame);
@@ -1619,12 +1634,10 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     } else if (kind === 2) {
       const lean = (rnd() - 0.5) * 1.6 * s;
       limb(x, 0, z, x + lean * 0.5, 4.5 * s, z, 0.4 * s, 0.28 * s); limb(x + lean * 0.5, 4.5 * s, z, x + lean, 8.6 * s, z, 0.28 * s, 0.2 * s);
-      for (let i = 0; i < 9; i++) {
-        const cg = new THREE.ConeGeometry(0.4 * s, 4.4 * s, 6); cg.translate(0, 2.2 * s, 0);       // base at the crown, tip outward
-        const f = new THREE.Mesh(cg, leafMats[i % 3]), pv = new THREE.Group();
-        f.scale.z = 0.3; f.rotation.z = -(Math.PI / 2 + 0.35 + (i % 2) * 0.3); f.castShadow = true;
-        pv.add(f); pv.position.set(x + lean, 8.6 * s, z); pv.rotation.y = (i / 9) * Math.PI * 2; world.add(pv);
-      }
+      const fronds=palmCrown(lightweight || !!context);
+      fronds.position.set(x+lean,8.6*s,z);
+      fronds.scale.setScalar(s);
+      world.add(fronds);
     } else {
       limb(x, 0, z, x, 5.2 * s, z, 0.4 * s, 0.22 * s);
       limb(x, 4.2 * s, z, x - 1.2 * s, 6.2 * s, z + 0.6 * s, 0.14 * s, 0.08 * s); limb(x, 4.6 * s, z, x + 1.1 * s, 6.5 * s, z - 0.7 * s, 0.14 * s, 0.08 * s);
@@ -1676,6 +1689,7 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
     }
     leaves.receiveShadow = true;
     world.add(leaves);
+    if(!context)plantGarden(world,lightweight,crowns,W,gateLo,gateHi);
   }
   // car: parked where it leaves the way from the gate to the front door open. Spots are tried in turn (in the porch
   // away from the door, in the porch's middle, along the front lawn) and a flood fill over the collision boxes checks
@@ -1794,32 +1808,14 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   // neighbours on either side, plain and pale so they frame the house without competing with it
   if (context !== 'front') {
-    // Two distant ridges behind the house. Keep the front drawing clear.
-    for (let row=0; row<2; row++) {
-      const verts=[], indices=[], shades=[];
-      const haze=new THREE.Color(row?'#afbdb0':'#becdd0');
-      const peak=new THREE.Color(row?'#587771':'#8aa3aa');
-      for (let i=0;i<=768;i++) {
-        const j=i/8,xx=(j-48)*14, zz=D+360-row*90;
-        const h=66-row*23+15*Math.sin(j*0.24+row)+6*Math.cos(j*0.67)+2*Math.sin(j*2.3)+Math.sin(i*2)*0.62;
-        shades.push(...haze.toArray(),...peak.clone().multiplyScalar(1+0.14*Math.sin(j*2.4)+0.045*Math.cos(i)).toArray());
-        verts.push(xx,-10,zz,xx,h,zz);
-        const a=i*2;
-        if(i) indices.push(a-2,a-1,a,a-1,a+1,a);
-      }
-      const geo=new THREE.BufferGeometry();
-      geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
-      geo.setIndex(indices);
-      geo.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
-      world.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})));
-    }
+    world.add(foothills(lightweight || !!context,W,D));
     for (const [start,front,levels] of [[-41,8,2],[W+2,14,1]]) {
       for(let level=0;level<levels;level++) {
         const base=level*10.5;
         box(world,start,start+39,base+9.9,base+10.45,front-1.6,front,mTrim,false);
         for(let a=start+3;a<start+36;a+=10) {
           box(world,a,a+5,base+3,base+8,front-0.2,front,mFrame,false);
-          for(const offset of [0.2,2.6]) box(world,a+offset,a+offset+2.2,base+3.2,base+7.8,front-0.26,front-0.21,mGlass,false);
+          for(const offset of [0.2,2.6]) box(world,a+offset,a+offset+2.2,base+3.2,base+7.8,front-0.26,front-0.21,mWindow,false);
         }
       }
     }
@@ -1886,12 +1882,13 @@ export function buildScene(renderer, L, styleId, U = null, { colors = {}, furnit
   }
   /** Every material that mirrors the surroundings, with its daylight strength (the lighting dims them at night). */
   const envMaterials = () => { const set = new Set(furnitureMaterials()); scene.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) set.add(m); }); for (const m of set) if (m.userData.env0 == null) m.userData.env0 = m.envMapIntensity; return [...set]; };
-  return { roofBedroom:suite?.room, facadeUpper: facU, furnitureFloors, hemi, tray, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
+  return { pillarGlow, mWindow, roofBedroom:suite?.room, facadeUpper: facU, furnitureFloors, hemi, tray, mCeil, mGlass, mDownlight, setLook, envMaterials, mumty: mum ? { x0: mum.x0, x1: mum.x1, z0: mum.z0, z1: mum.z1 } : null, carsInfo, scene, sun, world, roofG, midG, stairsG, storeyG, doors: doorList, colliders, upperColliders, roofColliders, stairs, stairsRoom, upStairs, gateX, gateLo, gateHi, open, porch, innerPorch, mats, setColors, setFloors, furnReady, site, pieces: { ground: piecesG, upper: piecesU } };
 }
 
 function disposeScene(scene) {
   scene.traverse((o) => {
     if (o.isInstancedMesh || o.isLight) o.dispose?.();
+    if(o.material?.userData?.landscape)o.material.dispose();
     if(o.material?.aoMap?.isCanvasTexture) {
       o.material.aoMap.dispose();
       o.material.dispose();
